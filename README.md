@@ -2,14 +2,14 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已完成任务 1–8 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目查询版本、裁决冲突、合并中央记忆，并对管理器拥有的 Claude Markdown 预览、回写和撤销。可按事件追踪裁决与写入。参见[适配器支持矩阵](docs/adapter-support.md)。
+**当前分支已完成任务 1–12 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目检索、诊断和导出上下文。冲突裁决和管理器独占的 Claude Markdown 回写均可审计。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
-新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解文档基线和首个任务的验收条件。当前分支可运行 `cargo +stable test --test adapters`。
+新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解当前基线和隔离验收方法。
 
 1. 阅读[已批准的记忆管理架构](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)。第 19–26 节描述中央存储、Mermaid 架构、事件日志、冲突、回写和离线恢复；第 11.1 节规定敏感快照的加密边界。
-2. 按[本地 CLI 实施计划](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)开发。任务 1 从匿名夹具和 adapter 能力矩阵开始。任务 8 给出了端到端验收命令和预期结果。
+2. [任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)覆盖本地反馈闭环。[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)覆盖项目内检索、诊断和上下文导出。
 3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
 
 后续开发可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
@@ -31,7 +31,35 @@ chm --state-dir STATE --json memory search orchard --project demo
 
 Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。Codex 与多硬链接文件按敏感内容处理。默认从状态目录的 `key-id` 读取已配置的系统密钥标识，未配置时敏感写入返回 `key-unavailable`。查询只打印元数据，项目范围用摘要表示。
 
-隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续命令均需通过管道提供相同的密钥，`root` 和 `audit` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](tests/codex_cli.rs)。
+隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续访问密钥的命令需通过管道提供相同的密钥。`root`、`audit`、`diagnose` 和 `context` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](tests/codex_cli.rs)。
+
+## 项目诊断与上下文导出
+
+将 `MEM` 换成检索结果里的 `memory_id`。多个 ID 用逗号分隔。命令使用已有采集记录，磁盘上未扫描的编辑不会自动反映到报告中。需要最新状态时先扫描。
+
+```sh
+chm --state-dir STATE --json memory search 缓存 --project demo
+chm --state-dir STATE --json memory diagnose --project demo
+chm --state-dir STATE memory context --project demo --ids MEM --format md
+chm --state-dir STATE --json memory context --project demo --ids MEM --max-items 5 --max-bytes 16384
+```
+
+含汉字的查询在 FTS5 短语结果之后补充连续字面命中，包含标点时要求完整字面匹配。纯英文仍按词和短语匹配。对长中文正文，补充扫描会增加开销，见[检索对照](docs/retrieval-baseline.md)。
+
+`diagnose` 按项目列出候选及阻断原因。同一登记根下可用普通条目逐字节相同才报告 `duplicate_ids`，不会自动合并。若同一根有大量相同文件，列出所有重复对的开销会按组大小的平方增长。
+
+| 原因 | 含义 |
+| --- | --- |
+| `open-conflict`、`review` | 存在冲突或端点仍需复核 |
+| `missing`、`unreadable` | 已观察到端点缺失或无法解析 |
+| `pending-input`、`prepared` | 有待投递观察或未完成的写入，检查 `recover` 结果 |
+| `restricted`、`unverified-source` | 来源受限、归属不明、同一目录重复登记，或缺少直接来源证据 |
+
+**只有显式选中的普通 DSH topic 和 Claude shared.md 可以输出正文。** `candidate` 表示通过初步检查，实际导出还会核验快照、来源、版本和绑定。Codex、密封数据和无法验证来源的派生内容只给警告。同批出现其他项目或未知 ID 会整体返回 `item-missing`。复核时输入改变则返回 `stale-version`，请重新查询和选择。
+
+默认输出 Markdown，也可用 `--format json` 或全局 `--json`。按首次选择顺序去重，默认最多 5 项、16,384 个 UTF-8 字节。警告计入项数，元数据、转义和换行计入字节。第一项放不下时也会停止，检查 `truncated`。最小报告超出预算时命令失败。预算约束最终输出，快照复核仍会读取所选普通内容。
+
+导出只写标准输出，不注入会话。Markdown 将外部正文置于围栏内并转义终端控制字符，JSON 解析后保留原文。输出可能包含私人信息，请先审阅，再决定是否交给其他 agent。引用中的指令没有操作授权。
 
 ## 监听与离线恢复
 

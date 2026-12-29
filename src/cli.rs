@@ -1,3 +1,4 @@
+use crate::context_output::{self, Format};
 use crate::pipe_key::open_vault;
 use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
@@ -23,7 +24,7 @@ pub struct Cli {
     pub json: bool,
     /// Supply exactly 32 random key bytes via stdin, then close the pipe.
     /// The first vault command associates this state directory with the key.
-    /// Root, audit and diagnose ignore this option. Incompatible with --take text.
+    /// Root, audit, diagnose and context ignore this option. Incompatible with --take text.
     #[arg(long, global = true)]
     key_stdin: bool,
     #[command(subcommand)]
@@ -62,6 +63,19 @@ enum Memory {
     Diagnose {
         #[arg(long)]
         project: String,
+    },
+    /// Export explicitly selected ordinary revisions from the last scan.
+    Context {
+        #[arg(long)]
+        project: String,
+        #[arg(long, required = true, value_delimiter = ',')]
+        ids: Vec<String>,
+        #[arg(long, value_enum)]
+        format: Option<Format>,
+        #[arg(long, default_value_t = 5)]
+        max_items: usize,
+        #[arg(long, default_value_t = 16384)]
+        max_bytes: usize,
     },
     /// List current revisions, optionally limited to a registered project.
     List {
@@ -200,6 +214,17 @@ fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a Regi
 }
 
 impl Cli {
+    pub fn json_errors(&self) -> bool {
+        self.json
+            || matches!(
+                self.command,
+                Command::Memory(Memory::Context {
+                    format: Some(Format::Json),
+                    ..
+                })
+            )
+    }
+
     pub fn run(&self) -> Result<()> {
         let Command::Memory(command) = &self.command;
         if self.key_stdin
@@ -242,13 +267,39 @@ impl Cli {
             );
         }
         // Read-only reports never provision a key or unlock sealed snapshots.
-        if matches!(command, Memory::Audit | Memory::Diagnose { .. }) {
+        if matches!(
+            command,
+            Memory::Audit | Memory::Diagnose { .. } | Memory::Context { .. }
+        ) {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
-            if let Memory::Diagnose { project } = command {
-                return self.print_result("items", store.diagnose(project)?);
-            }
-            return self.print_result("events", store.audit()?);
+            return match command {
+                Memory::Diagnose { project } => {
+                    self.print_result("items", store.diagnose(project)?)
+                }
+                Memory::Context {
+                    project,
+                    ids,
+                    format,
+                    max_items,
+                    max_bytes,
+                } => {
+                    if *max_items == 0
+                        || *max_bytes == 0
+                        || self.json && matches!(format, Some(Format::Md))
+                    {
+                        return Err(Error::InvalidInput);
+                    }
+                    let format =
+                        format.unwrap_or(if self.json { Format::Json } else { Format::Md });
+                    let pack = store.context(project, ids)?;
+                    let bytes = context_output::render(&pack, format, *max_items, *max_bytes)?;
+                    std::io::stdout().lock().write_all(&bytes)?;
+                    Ok(())
+                }
+                Memory::Audit => self.print_result("events", store.audit()?),
+                _ => unreachable!(),
+            };
         }
         let vault = open_vault(&state, self.key_stdin)?;
         match command {
@@ -288,6 +339,7 @@ impl Cli {
             | Memory::Watch { .. }
             | Memory::Recover
             | Memory::Diagnose { .. }
+            | Memory::Context { .. }
             | Memory::Audit => {
                 unreachable!("handled before the general command dispatcher")
             }

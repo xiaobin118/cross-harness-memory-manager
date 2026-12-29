@@ -1,12 +1,10 @@
-# 开发交接 · 首个本地 CLI 闭环
+# 开发交接 · 本地检索与上下文导出
 
-**给 NorthhhFishSoup 和 karliar。** 当前可接手的工作是实施计划的任务 1。你们可以用第一份 adapter PR 固定一个最基础的约定：插件修改同一个 topic 文件之后，工具仍能识别它是同一条来源，并发现它产生了新版本。
+## 当前基线
 
-## 项目现在在哪里
+[任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md) 已在 `28e83dc` 合入 main。当前开发分支 `dev/scoped-retrieval-and-context` 完成[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)。首次运行请读[初始化指南](INITIALIZE.md)。中央状态、事件与离线协议见[批准设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)第 19–26 节，检索和隐私边界见第 9、11 节。
 
-交接基线为 `main` 的初始文档提交 `716f655`。已有[批准的 memory-only 设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)和[八项 CLI 实施计划](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)。Rust 工程、数据库迁移、adapter 和测试均待开发。第一次加入请按[初始化指南](INITIALIZE.md)准备环境。规格中以第 19–26 节为准理解中央存储和交付顺序，第 11.1 节给出加密边界，第 17 节给出合并语义。
-
-## 需要交付的用户体验
+## 已验证的反馈闭环
 
 DSH 的项目记忆和 Claude 的目标文件最初都有内容 A。DSH 插件写入 B，Claude 端有人同时写入 C。CLI 应保存共同基线及两端内容，展示冲突，让用户选择 B 或 C。选择 B 后执行回写计划，应能恢复先前的 C。重启和重复扫描后，只看见一次有效回写，中央正文版本保持稳定。Codex 在首轮也作为只读来源接入。
 
@@ -18,18 +16,40 @@ DSH 的项目记忆和 Claude 的目标文件最初都有内容 A。DSH 插件�
 | 合并默认保留源条目 | 省略 `--into` 时新建 memory；显式给出目标时才修改已有条目。 |
 | 敏感正文在首次落盘前加密 | 事件中的敏感内容载荷只含 `blob_ref` 和 `ciphertext_hash`；离线队列、备份和搜索索引也要遵守该边界。 |
 
-## 建议认领的第一个 PR
+## 任务 9–12 的复现步骤
 
-**目标：在临时目录中登记两个项目，发现其 Markdown 记忆，并能区分首次发现、同一来源的编辑和另一个项目的同名条目。** 完整接口和路径以实施计划任务 1 为准。
+1. 在独立临时目录登记 demo 的 DSH 和 Claude 根，另给 other 登记一个同名 DSH topic。按 README 的[回写步骤](README.md#回写与撤销)将 demo 的初始 A 发布到管理器独占的 shared.md。
+2. 将 demo 的 DSH topic 改为“在发布前检查构建缓存是否过期”，扫描后用“缓存”和“构建缓存”检索。两条查询都应返回同一个 demo ID，版本为 v2。用 [diagnose 和 context](README.md#项目诊断与上下文导出) 分别检查元数据及导出。other 的 ID 混入选择时整批失败。
+3. 把 Claude 目标改为 C 并重扫。相同 ID 仍可被检索，诊断出现 open-conflict，context 的 items 为空。选择 source 后重新导出，正文为 C，版本为 v3，来源为 Claude。逐步比较读取前后的文件字节、审计和重复导出结果。
 
-1. 在 `docs/adapter-support.md` 记录每种格式对应的上游项目、版本或 commit、目录规则和已验证的读写能力。DSH 从插件的项目 topic Markdown 开始；Codex 样本标记为只读；Claude 样本记录管理器拥有的投影路径。
-2. 建立最小 Cargo package，在 `tests/fixtures/` 下制作匿名样本，在 `tests/adapters.rs` 先写断言。同一文件编辑后 ID 相同且内容指纹变化；两个项目内的同名文件 ID 不同；指向根外的链接被拒绝。
-3. 实现发现、稳定读取和根目录登记，补上 `chm memory root add` 与 `root list`。在 PR 里展示一次隔离环境中的 JSON 输出，以及 `cargo +stable test --test adapters` 的结果。
+Windows x64 的发行版 CLI 已用两个临时项目完成上面三步。以下为本次合成输入在发生冲突时的 JSON 输出，保留了实际生成的 ID。
 
-**验收边界。** fixture 通过可证明对该样本的解析。声称某 harness 实际加载了一条 memory，还需要该版本的加载证据。DSH 未验证的写入能力保持只读。
+```json
+{
+  "schema_version": 1,
+  "items": [],
+  "warnings": [
+    {
+      "memory_id": "cc114edd277d27df29987f773f7ca61d",
+      "version": 2,
+      "reasons": [
+        "open-conflict"
+      ]
+    }
+  ],
+  "truncated": false
+}
+```
 
-## 两人怎样接续
+```sh
+cargo +stable fmt --check
+cargo +stable clippy --locked --all-targets -- -D warnings
+cargo +stable test --locked --all-targets -- --nocapture
+cargo +stable build --release --locked --offline
+```
 
-可以由一人先认领任务 1 的 crate 与 adapter 接口，另一人准备三种来源的 fixture 和兼容性证据；这是分工建议，认领前先对齐文件归属。任务 1 合入后，任务 2 负责加密快照，任务 3 负责事件和 canonical 版本。两者衔接时先对齐 `BodyRef`、快照持久化时点和幂等键，之后再进入冲突裁决与回写。
+Windows x64、Rust 1.95.0 上 172 项测试通过，0 失败，0 忽略。单独跑权限测试时，受限环境可能拒绝创建链接或设置 DACL。项目检索的性能结果和复现程序见[检索基准](docs/retrieval-baseline.md)。
 
-每次交接写清对应任务、分支或 PR、已通过的测试、仍缺的证据和下一个可复现动作。这样下一位接手的人能从具体命令继续。
+## 尚待验证
+
+[兼容性矩阵](docs/adapter-support.md) 区分了 fixture、真实文件和实际会话。DSH 存储模块生成的文件在任务 8 验证过。任务 9–12 只用了合成输入，未启动三个 harness，未实测 Linux、macOS、系统凭据库和断电。下一轮可在隔离配置中验证新会话实际加载，并补齐平台测试。不要以 context 的 candidate 作为实际加载证明。

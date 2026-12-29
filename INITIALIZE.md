@@ -1,6 +1,6 @@
 # 第一次参与开发
 
-如果你是 NorthhhFishSoup，第一次打开仓库可以从这里开始。完成本页后，你应该能在自己的分支上工作，并知道第一条可以运行的测试何时出现。
+第一次打开仓库时，先确认当前分支包含所需的 CLI 功能，再用临时目录运行测试。
 
 ## 获取工作副本
 
@@ -26,20 +26,24 @@ rustc +stable -Vv
 cargo +stable --version
 ```
 
-此时的完成条件是 Git 工作副本可访问，Rust 与 Cargo 能输出版本。首个文档基线 `716f655` 只有规格和计划；`Cargo.toml`、CLI 和测试属于接下来的开发任务。首轮使用临时目录和合成 Markdown，开发机无需配置真实记忆目录、模型 API key、Redis 或 RabbitMQ。
+Rust 工程、CLI、数据库迁移和集成测试均在仓库内。使用临时目录和合成 Markdown，开发机无需配置真实记忆目录、模型 API key、Redis 或 RabbitMQ。
 
-## 开始第一项工作
+## 核对开发基线
 
-先读[开发交接](HANDOFF.md)，与搭档确认要认领的任务。若接手任务 1，可从更新后的 `main` 创建分支：
-
-```sh
-git switch -c task-1-memory-adapters
-```
-
-建立 Cargo package 和 `tests/adapters.rs` 后，在项目根目录运行：
+先读[开发交接](HANDOFF.md)。任务 1–8 已合入 `main`。要验收任务 9–12，若本地 main 尚未包含该里程碑，可在干净工作区切换到开发分支。
 
 ```sh
-cargo +stable test --test adapters
+git fetch origin
+git switch dev/scoped-retrieval-and-context
+git status --short --branch
 ```
 
-PR 中写明验证过的 harness 或插件版本、使用的 fixture、执行的命令和结果。真实 harness 的加载行为可以单列为“未验证”。
+在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
+
+```sh
+cargo +stable test --locked --test adapters --test cli_loop
+cargo +stable test --locked --test search_scoped --test diagnose --test context --test context_cli
+cargo +stable run --locked -- memory context --help
+```
+
+手动验证时按 [README](README.md) 显式提供临时状态目录和根目录。交接时分别记录 fixture、上游文件兼容和真实会话加载的证据。
