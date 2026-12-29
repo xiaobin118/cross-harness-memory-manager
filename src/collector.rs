@@ -1,6 +1,9 @@
 //! Independent local outbox. Activity in the central store, including a
 //! failed migration or an unavailable writer, cannot prevent capture.
+mod health;
 mod queue;
+pub(crate) use health::read_health;
+pub use health::{CaptureHealth, RootStatus, root_status};
 
 use crate::{
     Error, Result,
@@ -340,11 +343,31 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
 
     fn scan_roots(&mut self, roots: &[RegisteredRoot]) -> Result<ReconcileReport> {
         let mut captured = Vec::new();
+        let mut blocked = HashSet::new();
+        let mut failure = None;
         for root in roots {
-            captured.push((root, self.capture_root(root)?.seen));
+            match self.capture_root(root) {
+                Ok(report) => captured.push((root, report.seen)),
+                Err(error) => {
+                    // Capture the remaining streams even if this project cannot
+                    // advance. Preserve ordering across its dependent roots.
+                    blocked.insert(root.project());
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        let ready: Vec<_> = roots
+            .iter()
+            .filter(|r| !blocked.contains(r.project()))
+            .cloned()
+            .collect();
+        if ready.is_empty()
+            && let Some(error) = failure.take()
+        {
+            return Err(error);
         }
         let mut store = self.central()?;
-        let mut report = self.deliver(&mut store, roots)?;
+        let mut report = self.deliver(&mut store, &ready)?;
         let mut items: HashMap<_, _> = report
             .items
             .drain(..)
@@ -353,14 +376,25 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
         // Preserve discovery order and revisit an unchanged local file if a
         // central-only edit occurred since the last capture.
         for (root, seen) in captured {
+            if blocked.contains(root.project()) {
+                continue;
+            }
             for (id, sample) in seen {
-                report.items.push(match items.remove(&id) {
+                let item = match items.remove(&id) {
                     Some(item) if item.action != "unchanged" => item,
-                    _ => reconcile::receive(&mut store, root, id, &sample, None, false)?,
-                });
+                    _ => match reconcile::receive(&mut store, root, id, &sample, None, false) {
+                        Ok(item) => item,
+                        Err(error) => {
+                            blocked.insert(root.project());
+                            failure.get_or_insert(error);
+                            break;
+                        }
+                    },
+                };
+                report.items.push(item);
             }
         }
-        Ok(report)
+        failure.map_or(Ok(report), Err)
     }
 
     pub fn recover(&mut self) -> Result<RecoveryReport> {

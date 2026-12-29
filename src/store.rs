@@ -7,7 +7,7 @@ mod load_status;
 mod materialize;
 mod query;
 pub use audit::AuditEvent;
-pub use context::{ContextItem, ContextPack, ContextWarning};
+pub use context::{ContextItem, ContextPack, ContextPolicy, ContextWarning};
 pub use diagnose::Diagnosis;
 pub use load_status::{
     Agent, EvidenceCapacity, EvidenceReceipt, LoadEvidence, LoadStatus, SIGNED_LIMIT,

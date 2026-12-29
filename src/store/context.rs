@@ -26,6 +26,8 @@ pub struct ContextPack {
 
 #[derive(Serialize)]
 pub struct ContextItem {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capture_warnings: Vec<&'static str>,
     pub memory_id: String,
     pub version: u64,
     pub source_id: SourceId,
@@ -56,12 +58,23 @@ struct Selection {
     body: BodyRef,
     observed_at: i64,
     bindings: Vec<Binding>,
+    capture_warnings: Vec<&'static str>,
+}
+
+/// Optional preconditions are positional, matching the caller's ID order.
+/// Omitting them preserves the interactive latest-revision behavior.
+#[derive(Default)]
+pub struct ContextPolicy<'a> {
+    pub versions: &'a [u64],
+    pub bindings: &'a [(String, u64)],
+    pub require_clean: bool,
 }
 
 /// Resolve all IDs under the project before opening even one blob. Pin the
 /// bindings too: an observation can invalidate a choice without a new version.
 fn select(db: &Connection, scope: &str, order: &[String]) -> Result<Vec<Selection>> {
     let tx = db.unchecked_transaction()?;
+    let health = collector::read_health(super::diagnose::state(db)?)?;
     let requested = order.iter().map(String::as_str).collect();
     let mut reports: HashMap<_, _> = diagnosis_filtered(&tx, scope, Some(&requested))?
         .into_iter()
@@ -97,11 +110,35 @@ fn select(db: &Connection, scope: &str, order: &[String]) -> Result<Vec<Selectio
             .query_row(params![scope, id, diagnosis.version], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
+        let bindings = pins.remove(id).unwrap_or_default();
+        let mut warnings = std::collections::BTreeSet::new();
+        if bindings.is_empty() {
+            warnings.insert("capture-unscanned");
+        }
+        for binding in &bindings {
+            let Some(h) = binding.root.as_ref().and_then(|r| health.get(r)) else {
+                warnings.insert("capture-unscanned");
+                continue;
+            };
+            if !h.scanned {
+                warnings.insert("capture-unscanned");
+            }
+            if h.dirty {
+                warnings.insert("capture-dirty");
+            }
+            if h.gap {
+                warnings.insert("capture-gap");
+            }
+            if h.pending != 0 {
+                warnings.insert("capture-pending");
+            }
+        }
         result.push(Selection {
             diagnosis,
             body: serde_json::from_str(&encoded)?,
             observed_at,
-            bindings: pins.remove(id).unwrap_or_default(),
+            bindings,
+            capture_warnings: warnings.into_iter().collect(),
         });
     }
     Ok(result)
@@ -109,13 +146,23 @@ fn select(db: &Connection, scope: &str, order: &[String]) -> Result<Vec<Selectio
 
 impl<K: KeyProvider> Store<'_, K> {
     pub fn context(&self, project: &str, ids: &[String]) -> Result<ContextPack> {
-        self.context_checked(project, ids, || {})
+        self.context_with_policy(project, ids, ContextPolicy::default())
+    }
+
+    pub fn context_with_policy(
+        &self,
+        project: &str,
+        ids: &[String],
+        policy: ContextPolicy<'_>,
+    ) -> Result<ContextPack> {
+        self.context_checked(project, ids, policy, || {})
     }
 
     fn context_checked(
         &self,
         project: &str,
         ids: &[String],
+        policy: ContextPolicy<'_>,
         before_recheck: impl FnOnce(),
     ) -> Result<ContextPack> {
         if project.trim().is_empty() || ids.is_empty() || ids.iter().any(|id| id.trim().is_empty())
@@ -128,6 +175,15 @@ impl<K: KeyProvider> Store<'_, K> {
             .filter(|id| unique.insert(id.as_str()))
             .cloned()
             .collect();
+        if (!policy.versions.is_empty()
+            && (policy.versions.len() != ids.len()
+                || order.len() != ids.len()
+                || policy.versions.contains(&0)))
+            || (!policy.bindings.is_empty()
+                && (policy.bindings.len() != ids.len() || policy.versions.is_empty()))
+        {
+            return Err(Error::InvalidInput);
+        }
         let state = Path::new(self.db.path().ok_or(Error::InvalidInput)?)
             .parent()
             .ok_or(Error::InvalidInput)?;
@@ -136,6 +192,25 @@ impl<K: KeyProvider> Store<'_, K> {
         let scope = project_scope(project);
         let roots = registry::list(state)?.roots;
         let selected = select(&self.db, &scope, &order)?;
+        // Check the whole request before opening any blobs or applying budgets.
+        for (i, entry) in selected.iter().enumerate() {
+            if policy
+                .versions
+                .get(i)
+                .is_some_and(|v| *v != entry.diagnosis.version)
+                || policy.bindings.get(i).is_some_and(|(source, pos)| {
+                    !entry
+                        .bindings
+                        .iter()
+                        .any(|b| b.source.as_ref() == Some(source) && b.position == *pos)
+                })
+            {
+                return Err(Error::StaleVersion);
+            }
+            if policy.require_clean && !entry.capture_warnings.is_empty() {
+                return Err(Error::CaptureNotClean);
+            }
+        }
         let mut pack = ContextPack {
             items: Vec::new(),
             warnings: Vec::new(),
@@ -155,6 +230,7 @@ impl<K: KeyProvider> Store<'_, K> {
                     vec!["unverified-source"]
                 } else {
                     pack.items.push(ContextItem {
+                        capture_warnings: entry.capture_warnings.clone(),
                         memory_id: d.memory_id.clone(),
                         version: d.version,
                         source_id: input.source_id,
@@ -239,24 +315,29 @@ mod tests {
             let item = scan(&mut writer, &[root]).unwrap().remove(0);
             let id = item.memory_id;
             let a = writer.head(&id).unwrap().unwrap().body;
-            let result = reader.context_checked("p", std::slice::from_ref(&id), || {
-                let decision = match change {
-                    "head" => Decision::Revise { body: a },
-                    "binding" => Decision::Observe {
-                        source_id: item.source_id,
-                        body: a,
-                    },
-                    _ => Decision::OpenConflict {
-                        conflict_id: "test".into(),
-                        base: a.clone(),
-                        ours: a.clone(),
-                        theirs: a,
-                    },
-                };
-                writer
-                    .commit(Some(1), DecisionBatch::new("race", &id, "p", decision))
-                    .unwrap();
-            });
+            let result = reader.context_checked(
+                "p",
+                std::slice::from_ref(&id),
+                ContextPolicy::default(),
+                || {
+                    let decision = match change {
+                        "head" => Decision::Revise { body: a },
+                        "binding" => Decision::Observe {
+                            source_id: item.source_id,
+                            body: a,
+                        },
+                        _ => Decision::OpenConflict {
+                            conflict_id: "test".into(),
+                            base: a.clone(),
+                            ours: a.clone(),
+                            theirs: a,
+                        },
+                    };
+                    writer
+                        .commit(Some(1), DecisionBatch::new("race", &id, "p", decision))
+                        .unwrap();
+                },
+            );
             assert!(matches!(result, Err(Error::StaleVersion)), "{change}");
         }
     }

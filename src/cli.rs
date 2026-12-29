@@ -87,6 +87,15 @@ enum Memory {
         project: String,
         #[arg(long, required = true, value_delimiter = ',')]
         ids: Vec<String>,
+        /// One positive version per ID. Reject the entire selection on drift.
+        #[arg(long, value_delimiter = ',')]
+        expect_version: Vec<u64>,
+        /// Also check one SOURCE_ID@POSITION per ID from load-status.
+        #[arg(long, value_delimiter = ',', requires = "expect_version", value_parser = binding_pin)]
+        expect_binding: Vec<(String, u64)>,
+        /// Reject unscanned, dirty, gapped or undelivered roots.
+        #[arg(long)]
+        require_clean: bool,
         #[arg(long, value_enum)]
         format: Option<Format>,
         #[arg(long, default_value_t = 5)]
@@ -255,6 +264,11 @@ impl Take {
 
 #[derive(Subcommand)]
 enum Root {
+    /// Inspect last successful capture and delivery health without reading files.
+    Status {
+        #[arg(long)]
+        project: String,
+    },
     Add {
         #[arg(long)]
         harness: Harness,
@@ -264,6 +278,19 @@ enum Root {
         path: PathBuf,
     },
     List,
+}
+
+fn binding_pin(value: &str) -> std::result::Result<(String, u64), &'static str> {
+    let (source, position) = value
+        .rsplit_once('@')
+        .ok_or("expected SOURCE_ID@POSITION")?;
+    if source.is_empty() {
+        return Err("expected source ID");
+    }
+    Ok((
+        source.to_owned(),
+        position.parse().map_err(|_| "expected binding position")?,
+    ))
 }
 
 fn serve<K>(store: &Store<'_, K>, project: &str) -> Result<()> {
@@ -475,6 +502,9 @@ impl Cli {
                 Memory::Context {
                     project,
                     ids,
+                    expect_version,
+                    expect_binding,
+                    require_clean,
                     format,
                     max_items,
                     max_bytes,
@@ -487,7 +517,15 @@ impl Cli {
                     }
                     let format =
                         format.unwrap_or(if self.json { Format::Json } else { Format::Md });
-                    let pack = store.context(project, ids)?;
+                    let pack = store.context_with_policy(
+                        project,
+                        ids,
+                        chm::store::ContextPolicy {
+                            versions: expect_version,
+                            bindings: expect_binding,
+                            require_clean: *require_clean,
+                        },
+                    )?;
                     let bytes = context_output::render(&pack, format, *max_items, *max_bytes)?;
                     std::io::stdout().lock().write_all(&bytes)?;
                     Ok(())
@@ -682,6 +720,12 @@ impl Cli {
 
     fn root(&self, command: &Root) -> Result<()> {
         match command {
+            Root::Status { project } => {
+                self.print_result(
+                    "items",
+                    chm::collector::root_status(&self.state_dir, project)?,
+                )?;
+            }
             Root::Add {
                 harness,
                 project,

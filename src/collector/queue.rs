@@ -29,6 +29,9 @@ pub(super) fn open(path: &Path, roots: &[RegisteredRoot]) -> Result<Connection> 
         1 => {}
         _ => return Err(Error::DatabaseIncompatible),
     }
+    tx.execute_batch(include_str!(
+        "../../migrations/002_ingress_capture_times.sql"
+    ))?;
     for root in roots {
         tx.execute("INSERT INTO streams(root_id,collector_id) VALUES(?1,?2) ON CONFLICT(root_id) DO NOTHING",
             params![root.id(),new_id()?])?;

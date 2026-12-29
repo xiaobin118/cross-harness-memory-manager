@@ -31,6 +31,8 @@ pub enum Error {
     EventIdConflict,
     #[error("expected revision does not match the current head")]
     StaleVersion,
+    #[error("a selected root needs a successful scan and delivery")]
+    CaptureNotClean,
     #[error("delivery does not follow the confirmed stream prefix")]
     SequenceGap,
     #[error("source or project scope does not match")]
@@ -80,6 +82,7 @@ impl Error {
             Self::DatabaseIncompatible => "database-incompatible",
             Self::EventIdConflict => "event-id-conflict",
             Self::StaleVersion => "stale-version",
+            Self::CaptureNotClean => "capture-not-clean",
             Self::SequenceGap => "sequence-gap",
             Self::ScopeMismatch => "scope-mismatch",
             Self::KeyLocked => "key-locked",

@@ -58,8 +58,16 @@ fn markdown(item: &ContextItem) -> Result<String> {
     }
     let fence = "`".repeat(3.max(longest + 1));
     let newline = if item.body.ends_with('\n') { "" } else { "\n" };
+    let warning = if item.capture_warnings.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nLast captured snapshot · {}\n",
+            item.capture_warnings.join(", ")
+        )
+    };
     Ok(format!(
-        "\n## `{}` · v{} · {}\n\n{} source `{}` · rule {} · observed at {} (Unix seconds)\n\n{fence}\n{}{newline}{fence}\n",
+        "\n## `{}` · v{} · {}\n{warning}\n{} source `{}` · rule {} · observed at {} (Unix seconds)\n\n{fence}\n{}{newline}{fence}\n",
         item.memory_id,
         item.version,
         item.status,
