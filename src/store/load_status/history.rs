@@ -121,9 +121,12 @@ fn history(
         };
         let agent_id: Option<String> = row.get(8)?;
         let authorized_root: Option<String> = row.get(9)?;
-        let current = endpoints.matching(&observation).is_some_and(|i| {
-            agent_id.is_none() || authorized_root.as_ref() == Some(&endpoints.items[i].root_id)
-        });
+        let current = endpoints
+            .matching(&observation)
+            .is_some_and(|i| match &agent_id {
+                None => !endpoints.items[i].feedback_requires_signature,
+                Some(_) => authorized_root.as_ref() == Some(&endpoints.items[i].root_id),
+            });
         items.push(StoredEvidence {
             agent_id,
             session_ref: row.get(0)?,
@@ -209,7 +212,11 @@ impl SessionReport {
                       ON CONFLICT DO NOTHING",
                 )?;
         for event in &self.observations {
-            let i = endpoints.matching(event).ok_or(Error::InvalidInput)?;
+            let i = match agent {
+                Some(_) => endpoints.matching(event),
+                None => endpoints.matching_unsigned(event),
+            }
+            .ok_or(Error::InvalidInput)?;
             if agent.is_some_and(|a| a.root_id != endpoints.items[i].root_id) {
                 return Err(Error::ScopeMismatch);
             }

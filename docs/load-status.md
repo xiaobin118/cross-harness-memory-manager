@@ -16,13 +16,15 @@ chm --state-dir STATE --json memory load-status --project demo --authenticated-o
 | `session_loaded` | `reported` | 调用方报告已在会话上下文中直接观察到该版本的正文。仅出现索引、路径或摘要不能证明所指向的正文已加载。 |
 | `tool_read` | `reported` | 调用方报告工具成功返回正文。发起调用或请求失败均不计。 |
 
+`publication_plan_id` 和 `binding_position` 给出正向投影的计划和确认位置。`export_blockers` 是当前中央版本的导出诊断，导出时仍会验证快照。`feedback_blockers` 列出这个端点拒收观测的原因。`feedback_requires_signature=true` 时须使用该项目、该根的有效签名授权。合并产物的 `lineage` 以及输入改版、撤销授权的例子见[派生记忆反馈](derived-feedback.md)。
+
 缺少对应证据为 `unknown`。三列互不推导。`recorded_sessions` 是该端点当前有效的持久化会话数，不计本次临时观测。汇总结果不能证明两种行为属于同一会话，可用 `memory evidence list --project demo --session SESSION_REF` 查询明细。实测判定逻辑见 [DSH 完整宿主探针](../scripts/compat/dsh-host.mjs)。
 
 `authenticated_sessions` 只统计授权仍有效的签名会话。使用 `--authenticated-only` 时，`recorded_sessions`、会话加载和工具读取也只汇总这些观测。文件发布状态独立计算。此选项不能与 `--evidence-stdin` 共用。见[签名反馈](agent-feedback.md)。
 
 ## 探针如何提供报告
 
-从初次查询的 `items` 中选取同一项目下、`accepts_evidence=true` 的来源。仅在确实观察到匹配内容时，复制该条记录的四个定位字段，增加 `kind`。示意中的 ID 和序号应换成实测值。
+从初次查询的 `items` 中选取同一项目下、`accepts_evidence=true` 的来源。一次性报告和未签名记录还须满足 `feedback_requires_signature=false`。仅在确实观察到匹配内容时，复制该条记录的四个定位字段，增加 `kind`。示意中的 ID 和序号应换成实测值。
 
 ```json
 {

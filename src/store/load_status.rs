@@ -1,6 +1,7 @@
 //! A projection receipt only proves publication. Caller observations are
 //! scoped to one binding watermark and never enter the durable event log.
 mod history;
+mod lineage;
 mod wire;
 use super::{Store, diagnose};
 use crate::{
@@ -12,6 +13,7 @@ pub use history::{
     Agent, EvidenceCapacity, EvidenceReceipt, SIGNED_LIMIT, SessionReport, SignedOutcome,
     StoredEvidence, read_agent_cursor,
 };
+pub use lineage::{Lineage, LineageInput};
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -70,6 +72,13 @@ pub struct LoadStatus {
     pub version: u64,
     pub binding_position: u64,
     pub file_published: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publication_plan_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<Lineage>,
+    pub export_blockers: Vec<&'static str>,
+    pub feedback_blockers: Vec<&'static str>,
+    pub feedback_requires_signature: bool,
     pub session_loaded: &'static str,
     pub tool_read: &'static str,
     pub accepts_evidence: bool,
@@ -83,6 +92,11 @@ struct Endpoints {
 }
 
 impl Endpoints {
+    fn matching_unsigned(&self, event: &Observation) -> Option<usize> {
+        self.matching(event)
+            .filter(|&i| !self.items[i].feedback_requires_signature)
+    }
+
     fn matching(&self, event: &Observation) -> Option<usize> {
         let &index = self.positions.get(&event.source_id)?;
         let item = &self.items[index];
@@ -135,7 +149,9 @@ impl<K> Store<'_, K> {
                         return Err(Error::InvalidInput);
                     }
                     for event in report.observations {
-                        let index = endpoints.matching(&event).ok_or(Error::InvalidInput)?;
+                        let index = endpoints
+                            .matching_unsigned(&event)
+                            .ok_or(Error::InvalidInput)?;
                         endpoints.items[index].apply(event.kind);
                     }
                 }
@@ -170,10 +186,11 @@ impl<K> Store<'_, K> {
         let tx = Transaction::new_unchecked(&self.db, behavior)?;
         // A writer needs all bindings of the submitted memories, but no other
         // project's revisions or unrelated entries in a large project.
-        let reports: HashMap<_, _> = diagnose::reports(&tx, &scope, selected, false)?
+        let reports: HashMap<_, _> = diagnose::assessments(&tx, &scope, selected, false)?
             .into_iter()
-            .map(|d| (d.memory_id, d.reasons))
+            .map(|a| (a.report.memory_id.clone(), a))
             .collect();
+        let checks = lineage::Checks::read(&tx, &scope, &reports)?;
         let mut items = Vec::new();
         let mut positions = HashMap::new();
         {
@@ -187,13 +204,28 @@ impl<K> Store<'_, K> {
             let mut stmt = tx.prepare(&format!(
                 "SELECT b.memory_id,b.source_id,b.root_id,b.position,r.version,
                 b.last_body=r.body AND b.last_action IN ('created','adopted','confirmed'),
-                EXISTS(SELECT 1 FROM plans p JOIN operations o USING(plan_id)
+                (SELECT p.plan_id FROM plans p JOIN operations o USING(plan_id)
                        JOIN events e ON e.position=p.position
+                       JOIN events c ON c.position=o.position
                        WHERE p.memory_id=r.memory_id AND p.scope=r.scope AND p.version=r.version
-                       AND p.binding_id=b.binding_id AND p.root_id=b.root_id
+                       AND p.binding_id=b.binding_id AND b.binding_id=b.source_id AND p.root_id=b.root_id
+                       AND p.parent_id=b.parent_id AND p.relative_path=b.relative_path
+                       AND p.harness='claude' AND p.status='confirmed' AND p.expected_ref=o.expected_ref
                        AND o.position=b.position AND o.status='confirmed'
                        AND o.expected_ref=b.last_body AND b.last_action='confirmed'
-                       AND json_type(e.payload,'$[0].plan.undo_of')='null')
+                       AND c.memory_id=r.memory_id AND c.scope=r.scope AND c.version=r.version
+                       AND c.causation_id=o.operation_id AND o.operation_id='op-'||p.plan_id
+                       AND json_extract(c.payload,'$[0].phase')='projection_observed'
+                       AND json_extract(c.payload,'$[0].plan_id')=p.plan_id
+                       AND e.memory_id=r.memory_id AND e.scope=r.scope AND e.version=r.version
+                       AND e.event_id=p.plan_id AND json_extract(e.payload,'$[0].plan.head')=r.body
+                       AND json_extract(e.payload,'$[0].plan.endpoint.binding_id')=b.binding_id
+                       AND json_extract(e.payload,'$[0].plan.endpoint.root_id')=b.root_id
+                       AND json_extract(e.payload,'$[0].plan.output')=b.last_body
+                       AND json_type(e.payload,'$[0].plan.undo_of')='null'),
+                b.last_body,
+                EXISTS(SELECT 1 FROM evidence_agents a
+                       WHERE a.scope=r.scope AND a.root_id=b.root_id AND a.revoked=0)
                FROM bindings b JOIN revisions r ON r.memory_id=b.memory_id
                WHERE r.scope=?1 {filter} AND b.source_id IS NOT NULL AND b.root_id IS NOT NULL
                AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
@@ -210,11 +242,31 @@ impl<K> Store<'_, K> {
                 let Some(&harness) = harnesses.get(root_id.as_str()) else {
                     continue;
                 };
-                let reasons = reports.get(&memory_id).ok_or(Error::DatabaseIncompatible)?;
-                let published: bool = row.get(6)?;
+                let assessment = reports.get(&memory_id).ok_or(Error::DatabaseIncompatible)?;
+                let publication_plan_id: Option<String> = row.get(6)?;
+                let published = publication_plan_id.is_some();
                 let current = row.get::<_, Option<bool>>(5)?.unwrap_or(false);
+                let feedback_requires_signature = assessment.merge.is_some();
+                let export_blockers = assessment.report.reasons.clone();
+                let feedback_blockers = if feedback_requires_signature {
+                    let body: Option<String> = row.get(7)?;
+                    checks.blockers(
+                        assessment,
+                        &source_id,
+                        &root_id,
+                        body.as_deref().filter(|_| published),
+                        row.get(8)?,
+                    )
+                } else {
+                    let mut reasons = export_blockers.clone();
+                    if !current && !published {
+                        reasons.push("endpoint-not-current");
+                    }
+                    reasons
+                };
                 positions.insert(source_id.clone(), items.len());
                 items.push(LoadStatus {
+                    lineage: checks.outputs.get(&memory_id).cloned(),
                     root_id,
                     memory_id,
                     source_id,
@@ -224,7 +276,11 @@ impl<K> Store<'_, K> {
                     file_published: if published { "confirmed" } else { "unknown" },
                     session_loaded: "unknown",
                     tool_read: "unknown",
-                    accepts_evidence: reasons.is_empty() && (current || published),
+                    accepts_evidence: feedback_blockers.is_empty(),
+                    publication_plan_id,
+                    export_blockers,
+                    feedback_requires_signature,
+                    feedback_blockers,
                     recorded_sessions: 0,
                     authenticated_sessions: 0,
                 });

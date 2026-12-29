@@ -2,8 +2,8 @@
 //! failed migration or an unavailable writer, cannot prevent capture.
 mod health;
 mod queue;
-pub(crate) use health::read_health;
 pub use health::{CaptureHealth, RootStatus, root_status};
+pub(crate) use health::{read_health, stream_health};
 
 use crate::{
     Error, Result,

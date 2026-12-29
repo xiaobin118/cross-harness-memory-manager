@@ -36,11 +36,11 @@ pub struct MergeDiff {
 /// source binding. The same memory selected by two aliases is never duplicated.
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
-    source_id: String,
-    memory_id: String,
-    version: u64,
-    body: BodyRef,
+pub(crate) struct Input {
+    pub(crate) source_id: String,
+    pub(crate) memory_id: String,
+    pub(crate) version: u64,
+    pub(crate) body: BodyRef,
 }
 
 impl Input {
@@ -88,8 +88,52 @@ pub struct MergeIntent {
 }
 
 impl MergeIntent {
-    fn inputs(&self) -> impl Iterator<Item = &Input> {
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &Input> {
         self.target.iter().chain(&self.sources)
+    }
+
+    /// Match the materialized approval to the original plan and the exact
+    /// revision-producing event. A preview or a mutable view alone is insufficient.
+    pub(crate) fn approved_position(
+        &self,
+        db: &Connection,
+        scope: &str,
+        memory: &str,
+        version: u64,
+    ) -> Result<Option<u64>> {
+        if self.scope != scope
+            || self.memory_id != memory
+            || self.policy != POLICY
+            || self.actor != "local-user"
+            || self.inputs().count() < 2
+            || self.target.as_ref().is_some_and(|t| t.memory_id != memory)
+            || self.target.as_ref().map_or(0, |t| t.version).checked_add(1) != Some(version)
+        {
+            return Ok(None);
+        }
+        let preview = serde_json::to_string(&[Decision::MergePlanned(Box::new(self.clone()))])?;
+        Ok(db
+            .query_row(
+                "SELECT a.position FROM merge_plans m
+             JOIN events p ON p.position=m.position
+             JOIN events a ON a.position=m.applied_position
+             JOIN revisions r ON r.position=a.position AND r.memory_id=a.memory_id
+             WHERE m.plan_id=?1 AND m.payload=?2 AND p.payload=?3
+             AND a.memory_id=?4 AND a.version=?5 AND a.scope=?6 AND p.scope=?6
+             AND r.version=?5 AND r.scope=?6
+             AND a.causation_id=p.event_id AND a.correlation_id=p.correlation_id
+             AND p.event_id='merge-plan:'||m.plan_id AND a.event_id='merge-apply:'||m.plan_id",
+                params![
+                    self.plan_id,
+                    serde_json::to_string(self)?,
+                    preview,
+                    memory,
+                    version,
+                    scope
+                ],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     pub(crate) fn bodies(&self) -> Vec<&BodyRef> {

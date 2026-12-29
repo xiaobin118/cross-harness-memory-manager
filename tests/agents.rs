@@ -16,6 +16,9 @@ const SESSION: &str = "synthetic-session-canary";
 const LIST: &[&str] = &["evidence", "list", "--project", "demo"];
 const STATUS: &[&str] = &["load-status", "--project", "demo", "--authenticated-only"];
 
+#[path = "agents/lineage.rs"]
+mod lineage;
+
 fn hex(bytes: &[u8]) -> String {
     let mut encoded = String::new();
     for byte in bytes {

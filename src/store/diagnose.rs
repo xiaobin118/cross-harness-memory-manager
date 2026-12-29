@@ -5,6 +5,7 @@ use crate::{
     Error, Result, collector,
     model::{Harness, project_scope},
     registry,
+    review::MergeIntent,
     vault::BodyRef,
 };
 use rusqlite::{Connection, OpenFlags, params};
@@ -84,7 +85,10 @@ pub(super) fn restricted_sources(db: &Connection) -> Result<HashSet<String>> {
 
 // Only a direct observation or selection of a specific observed branch
 // identifies the origin of a revision. A projected copy is not its origin.
-fn origin<'a>(decisions: &'a [Decision], head: &BodyRef) -> Option<(&'a str, Option<&'a str>)> {
+pub(super) fn origin<'a>(
+    decisions: &'a [Decision],
+    head: &BodyRef,
+) -> Option<(&'a str, Option<&'a str>)> {
     decisions.iter().find_map(|d| match d {
         Decision::Track(o) if o.local.as_ref() == Some(head) => {
             Some((o.source_id.as_str(), Some(o.root_id.as_str())))
@@ -198,15 +202,29 @@ pub(super) fn diagnosis_filtered(
     scope: &str,
     selected: Option<&HashSet<&str>>,
 ) -> Result<Vec<Diagnosis>> {
-    reports(db, scope, selected, selected.is_none())
+    Ok(assessments(db, scope, selected, selected.is_none())?
+        .into_iter()
+        .map(|a| a.report)
+        .collect())
 }
 
-pub(super) fn reports(
+/// Private inputs to the endpoint policy. Keep binding failures distinct from
+/// the absence of a direct origin. A merge may explain only the latter.
+pub(super) struct Assessment {
+    pub report: Diagnosis,
+    pub roots: HashMap<String, String>,
+    pub invalid_binding: bool,
+    pub origin_source: Option<String>,
+    pub body: BodyRef,
+    pub merge: Option<Box<MergeIntent>>,
+}
+
+pub(super) fn assessments(
     db: &Connection,
     scope: &str,
     selected: Option<&HashSet<&str>>,
     duplicates: bool,
-) -> Result<Vec<Diagnosis>> {
+) -> Result<Vec<Assessment>> {
     let selection = selected.map(serde_json::to_string).transpose()?;
     let mut bindings = endpoints(db, scope, selection.as_deref())?;
     // Keep the ID predicate separate from the all-project query. A nullable
@@ -223,6 +241,7 @@ pub(super) fn reports(
                  WHERE p.memory_id=r.memory_id AND o.status='prepared'),
           CASE WHEN ?3 THEN e.index_text END
          FROM revisions r JOIN events e ON r.position=e.position
+           AND r.memory_id=e.memory_id AND r.scope=e.scope AND r.version=e.version
          WHERE r.scope=?1 {filter}
          AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
          ORDER BY r.memory_id",
@@ -244,12 +263,14 @@ pub(super) fn reports(
         if head.indexable().is_none() {
             reasons.insert("restricted");
         }
-        let root = origin(&decisions, &head).and_then(|(source, expected)| {
+        let invalid_binding = reasons.contains("unverified-source");
+        let verified = origin(&decisions, &head).and_then(|(source, expected)| {
             roots
                 .get(source)
                 .filter(|id| expected.is_none_or(|r| r == id.as_str()))
+                .map(|root| (source, root))
         });
-        if let Some(root) = root {
+        if let Some((_, root)) = verified {
             if duplicates && reasons.is_empty() {
                 // BodyRef.plaintext_hash covers the whole envelope, including
                 // source identity. Hash the verified original UTF-8 bytes
@@ -268,7 +289,7 @@ pub(super) fn reports(
         } else {
             reasons.insert("unverified-source");
         }
-        results.push(Diagnosis {
+        let report = Diagnosis {
             memory_id,
             version: row.get(1)?,
             status: if reasons.is_empty() {
@@ -278,14 +299,30 @@ pub(super) fn reports(
             },
             reasons: reasons.into_iter().collect(),
             duplicate_ids: Vec::new(),
+        };
+        let merge = match decisions.as_slice() {
+            [Decision::MergeApplied(plan), Decision::Revise { body }]
+                if *body == head && plan.output == head =>
+            {
+                Some(plan.clone())
+            }
+            _ => None,
+        };
+        results.push(Assessment {
+            report,
+            origin_source: verified.map(|(source, _)| source.to_owned()),
+            roots,
+            invalid_binding,
+            body: head,
+            merge,
         });
     }
     for group in peers.values().filter(|ids| ids.len() > 1) {
         for &i in group {
-            results[i].duplicate_ids = group
+            results[i].report.duplicate_ids = group
                 .iter()
                 .filter(|&&j| j != i)
-                .map(|&j| results[j].memory_id.clone())
+                .map(|&j| results[j].report.memory_id.clone())
                 .collect();
         }
     }

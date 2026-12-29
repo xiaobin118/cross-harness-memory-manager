@@ -61,6 +61,13 @@ pub(crate) fn read_health(state: &Path) -> Result<HashMap<String, CaptureHealth>
     }
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = conn.unchecked_transaction()?;
+    stream_health(&tx)
+}
+
+/// Share the inventory transaction when validating a derived publication.
+pub(crate) fn stream_health(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<HashMap<String, CaptureHealth>> {
     if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 1 {
         return Err(Error::DatabaseIncompatible);
     }
