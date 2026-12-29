@@ -4,6 +4,11 @@ use std::{fs, io::Write, process::Command};
 pub struct Fixture(tempfile::TempDir);
 
 impl Fixture {
+    #[allow(dead_code)]
+    pub fn dir(&self) -> &std::path::Path {
+        self.0.path()
+    }
+
     pub fn new() -> Self {
         Self(tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap())
     }

@@ -1,0 +1,153 @@
+//! A projection receipt only proves publication. Caller observations are
+//! scoped to one binding watermark and never enter the durable event log.
+use super::{Store, diagnose};
+use crate::{
+    Error, Result, collector,
+    model::{Harness, project_scope},
+    registry,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, io::Read};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Kind {
+    SessionLoaded,
+    ToolRead,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    memory_id: String,
+    source_id: String,
+    version: u64,
+    binding_position: u64,
+    kind: Kind,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadEvidence {
+    schema_version: u32,
+    observations: Vec<Observation>,
+}
+
+impl LoadEvidence {
+    pub fn read(input: impl Read) -> Result<Self> {
+        const LIMIT: u64 = 64 * 1024;
+        let mut bytes = Vec::new();
+        input.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(Error::InvalidInput);
+        }
+        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidInput)
+    }
+}
+
+#[derive(Serialize)]
+pub struct LoadStatus {
+    pub memory_id: String,
+    pub source_id: String,
+    pub harness: Harness,
+    pub version: u64,
+    pub binding_position: u64,
+    pub file_published: &'static str,
+    pub session_loaded: &'static str,
+    pub tool_read: &'static str,
+    pub accepts_evidence: bool,
+}
+
+impl<K> Store<'_, K> {
+    pub fn load_status(
+        &self,
+        project: &str,
+        evidence: Option<LoadEvidence>,
+    ) -> Result<Vec<LoadStatus>> {
+        if project.trim().is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        let dir = diagnose::state(&self.db)?;
+        let _registry = registry::read_lock(dir)?;
+        let _capture = collector::lock(dir)?;
+        let scope = project_scope(project);
+        let roots = registry::list(dir)?;
+        let harnesses: HashMap<_, _> = roots
+            .roots
+            .iter()
+            .filter(|r| r.project() == project)
+            .map(|r| (r.id(), r.harness()))
+            .collect();
+        let tx = self.db.unchecked_transaction()?;
+        let reports: HashMap<_, _> = diagnose::reports(&tx, &scope, None, false)?
+            .into_iter()
+            .map(|d| (d.memory_id, d.reasons))
+            .collect();
+        let mut items = Vec::new();
+        let mut positions = HashMap::new();
+        {
+            // The confirmation must still be the binding's last observation.
+            // Undo can also be confirmed at the same central version.
+            let mut stmt = tx.prepare(
+                "SELECT b.memory_id,b.source_id,b.root_id,b.position,r.version,
+                b.last_body=r.body AND b.last_action IN ('created','adopted','confirmed'),
+                EXISTS(SELECT 1 FROM plans p JOIN operations o USING(plan_id)
+                       JOIN events e ON e.position=p.position
+                       WHERE p.memory_id=r.memory_id AND p.scope=r.scope AND p.version=r.version
+                       AND p.binding_id=b.binding_id AND p.root_id=b.root_id
+                       AND o.position=b.position AND o.status='confirmed'
+                       AND o.expected_ref=b.last_body AND b.last_action='confirmed'
+                       AND json_type(e.payload,'$[0].plan.undo_of')='null')
+               FROM bindings b JOIN revisions r ON r.memory_id=b.memory_id
+               WHERE r.scope=?1 AND b.source_id IS NOT NULL AND b.root_id IS NOT NULL
+               AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
+               ORDER BY b.memory_id,b.source_id",
+            )?;
+            let mut rows = stmt.query([scope])?;
+            while let Some(row) = rows.next()? {
+                let memory_id: String = row.get(0)?;
+                let source_id: String = row.get(1)?;
+                let Some(&harness) = harnesses.get(row.get::<_, String>(2)?.as_str()) else {
+                    continue;
+                };
+                let reasons = reports.get(&memory_id).ok_or(Error::DatabaseIncompatible)?;
+                let published: bool = row.get(6)?;
+                let current = row.get::<_, Option<bool>>(5)?.unwrap_or(false);
+                positions.insert(source_id.clone(), items.len());
+                items.push(LoadStatus {
+                    memory_id,
+                    source_id,
+                    harness,
+                    binding_position: row.get(3)?,
+                    version: row.get(4)?,
+                    file_published: if published { "confirmed" } else { "unknown" },
+                    session_loaded: "unknown",
+                    tool_read: "unknown",
+                    accepts_evidence: reasons.is_empty() && (current || published),
+                });
+            }
+        }
+        tx.commit()?;
+        if let Some(report) = evidence {
+            if report.schema_version != registry::SCHEMA_VERSION || report.observations.is_empty() {
+                return Err(Error::InvalidInput);
+            }
+            for event in report.observations {
+                let index = positions.get(&event.source_id).ok_or(Error::InvalidInput)?;
+                let item = &mut items[*index];
+                if !item.accepts_evidence
+                    || item.memory_id != event.memory_id
+                    || item.version != event.version
+                    || item.binding_position != event.binding_position
+                {
+                    return Err(Error::InvalidInput);
+                }
+                match event.kind {
+                    Kind::SessionLoaded => item.session_loaded = "reported",
+                    Kind::ToolRead => item.tool_read = "reported",
+                }
+            }
+        }
+        Ok(items)
+    }
+}

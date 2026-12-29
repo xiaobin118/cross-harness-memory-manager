@@ -3,7 +3,7 @@ mod codex;
 mod dsh;
 
 use crate::model::{
-    Descriptor, Harness, RegisteredRoot, ResourceRole, SnapshotEvidence, SnapshotInput,
+    Descriptor, Harness, RegisteredRoot, ResourceRole, SnapshotEvidence, SnapshotInput, SourceId,
 };
 use crate::{Error, Result};
 use cap_std::fs::{Dir, Metadata};
@@ -101,7 +101,7 @@ pub(crate) fn file_key(file: &File) -> io::Result<(u64, u64)> {
     Ok((meta.dev(), meta.ino()))
 }
 
-const RULE_VERSION: u32 = 1;
+pub(crate) const RULE_VERSION: u32 = 1;
 
 /// All currently supported roles use whole UTF-8 Markdown. Keep the raw
 /// snapshot for byte preconditions, normalizing only CRLF for comparison.
@@ -132,6 +132,16 @@ pub(crate) fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRol
 }
 
 pub fn discover(root: &RegisteredRoot) -> Result<Vec<Descriptor>> {
+    Ok(discover_for_capture(root)?.items)
+}
+
+pub(crate) struct Discovery {
+    pub items: Vec<Descriptor>,
+    /// Include every linked path, even aliases omitted from the body scan.
+    pub linked: Vec<SourceId>,
+}
+
+pub(crate) fn discover_for_capture(root: &RegisteredRoot) -> Result<Discovery> {
     discover_with(root, Inventory::UniqueFiles, || {})
 }
 
@@ -139,6 +149,7 @@ pub fn discover(root: &RegisteredRoot) -> Result<Vec<Descriptor>> {
 /// every safe name, including names omitted from the deduplicated import.
 pub(crate) fn present_sources(root: &RegisteredRoot) -> Result<BTreeSet<String>> {
     Ok(discover_with(root, Inventory::AllPaths, || {})?
+        .items
         .into_iter()
         .map(|item| item.source_id().as_str().to_owned())
         .collect())
@@ -154,7 +165,7 @@ fn discover_with(
     root: &RegisteredRoot,
     inventory: Inventory,
     mut after_enumeration: impl FnMut(),
-) -> Result<Vec<Descriptor>> {
+) -> Result<Discovery> {
     retry(
         || match discover_once(root, inventory, &mut after_enumeration) {
             // A directory changed under us. Do not report a partial inventory or
@@ -169,7 +180,7 @@ fn discover_once(
     root: &RegisteredRoot,
     inventory: Inventory,
     after_enumeration: &mut impl FnMut(),
-) -> Result<Vec<Descriptor>> {
+) -> Result<Discovery> {
     let dir = open_root(root)?;
     let mut paths = Vec::new();
     for entry in dir.entries().map_err(|_| Error::RootUnavailable)? {
@@ -194,17 +205,21 @@ fn discover_once(
     paths.sort();
     let mut seen = HashSet::new();
     let mut items = Vec::new();
+    let mut linked = Vec::new();
     for path in paths {
-        let key = inventory_key(&dir, &path)?;
+        let (key, multiple) = inventory_key(&dir, &path)?;
+        if multiple && matches!(inventory, Inventory::UniqueFiles) {
+            linked.push(SourceId::derive(root.id(), &path)?);
+        }
         if matches!(inventory, Inventory::AllPaths) || seen.insert(key) {
             let role = resource_role(root.harness, &path);
             items.push(Descriptor::new(root, path, role)?);
         }
     }
-    Ok(items)
+    Ok(Discovery { items, linked })
 }
 
-fn inventory_key(dir: &Dir, path: &Path) -> Result<(u64, u64)> {
+fn inventory_key(dir: &Dir, path: &Path) -> Result<((u64, u64), bool)> {
     let meta = checked_metadata(dir, path)?;
     if !meta.is_file() {
         return Err(Error::Unstable);
@@ -212,7 +227,7 @@ fn inventory_key(dir: &Dir, path: &Path) -> Result<(u64, u64)> {
     #[cfg(unix)]
     {
         use cap_std::fs::MetadataExt;
-        Ok((meta.dev(), meta.ino()))
+        Ok(((meta.dev(), meta.ino()), meta.nlink() > 1))
     }
     #[cfg(windows)]
     {
@@ -222,7 +237,11 @@ fn inventory_key(dir: &Dir, path: &Path) -> Result<(u64, u64)> {
         let file = dir
             .open_with(path, OpenOptions::new().access_mode(0x80))
             .map_err(item_error)?;
-        Ok(file_key(&file.into_std())?)
+        let info = winapi_util::file::information(file.into_std())?;
+        Ok((
+            (info.volume_serial_number(), info.file_index()),
+            info.number_of_links() > 1,
+        ))
     }
 }
 
@@ -299,7 +318,7 @@ mod tests {
         fs::write(&saving, b"new").unwrap();
         let root = RegisteredRoot::new(Harness::Dsh, "demo", temp.path()).unwrap();
         let mut scans = 0;
-        let items = discover_with(&root, Inventory::UniqueFiles, || {
+        let discovery = discover_with(&root, Inventory::UniqueFiles, || {
             scans += 1;
             if scans == 1 {
                 fs::rename(&saving, &path).unwrap();
@@ -307,7 +326,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(scans, 2);
-        assert_eq!(read(&items[0]).unwrap().bytes, b"new");
+        assert_eq!(read(&discovery.items[0]).unwrap().bytes, b"new");
     }
 
     #[test]

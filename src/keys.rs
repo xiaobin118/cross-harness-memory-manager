@@ -2,7 +2,8 @@ use crate::{Error, Result};
 use keyring::Entry;
 use zeroize::Zeroizing;
 
-const SERVICE: &str = "cross-harness-memory-manager.vault";
+/// Credential service name shared with the opt-in system store cleanup guard.
+pub const SERVICE: &str = "cross-harness-memory-manager.vault";
 
 /// The key and any binary secret returned by the backend are wiped on drop.
 pub struct DataKey(Zeroizing<[u8; 32]>);

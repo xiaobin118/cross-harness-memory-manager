@@ -84,7 +84,7 @@ struct Stored {
     fingerprint: [u8; 32],
 }
 
-fn requires_sealing(input: &SnapshotInput) -> bool {
+pub(crate) fn requires_sealing(input: &SnapshotInput) -> bool {
     // A root label alone cannot establish project ownership of Codex output.
     if input.must_seal || input.evidence.harness == Harness::Codex {
         return true;

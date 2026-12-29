@@ -1,4 +1,5 @@
 mod cli;
+mod context_output;
 mod pipe_key;
 
 use clap::Parser;
@@ -11,10 +12,26 @@ fn json_error(code: &str) {
     );
 }
 
+fn requested_json() -> bool {
+    let mut args = std::env::args_os().skip(1).peekable();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--json"
+            || arg == "--format=json"
+            || (arg == "--format" && args.peek().is_some_and(|v| v == "json"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn main() -> ExitCode {
     let command = match cli::Cli::try_parse() {
         Ok(command) => command,
-        Err(e) if e.use_stderr() && std::env::args_os().any(|arg| arg == "--json") => {
+        Err(e) if e.use_stderr() && requested_json() => {
             json_error("invalid-arguments");
             return ExitCode::from(2);
         }
@@ -23,7 +40,7 @@ fn main() -> ExitCode {
     match command.run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if command.json {
+            if command.json_errors() {
                 json_error(error.code());
             } else {
                 eprintln!("{}: {error}", error.code());

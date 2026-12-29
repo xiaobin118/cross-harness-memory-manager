@@ -1,0 +1,52 @@
+# 按端点核对记忆是否被使用
+
+```sh
+chm --state-dir STATE --json memory load-status --project demo
+chm --state-dir STATE --json memory load-status --project demo --evidence-stdin < observed.json
+```
+
+第一条命令读取最近一次采集和发布记录，按记忆和来源排序。需要反映外部编辑时请先扫描。第二条命令将本次探针报告与同一项记录匹配。使用独立状态目录，勿向该管道传入密钥。
+
+| 字段 | 有证据时 | 判定条件 |
+| --- | --- | --- |
+| `file_published` | `confirmed` | 当前版本有已确认的正向投影，收据位置和目标快照仍与最新绑定相符。目标原本相同也可确认，无需再次改写。预览、准备和撤销不计。 |
+| `session_loaded` | `reported` | 调用方报告已在会话上下文中直接观察到该版本的正文。仅出现索引、路径或摘要不能证明所指向的正文已加载。 |
+| `tool_read` | `reported` | 调用方报告工具成功返回正文。发起调用或请求失败均不计。 |
+
+缺少对应证据为 `unknown`。三列互不推导。结果按端点和版本汇总，不能证明两次观测属于同一会话，也不能证明模型采纳了内容。实测判定逻辑见 [DSH 完整宿主探针](../scripts/compat/dsh-host.mjs)。
+
+## 探针如何提供报告
+
+从初次查询的 `items` 中选取同一项目下、`accepts_evidence=true` 的来源。仅在确实观察到匹配内容时，复制该条记录的四个定位字段，增加 `kind`。示意中的 ID 和序号应换成实测值。
+
+```json
+{
+  "schema_version": 1,
+  "observations": [
+    {
+      "memory_id": "MEM",
+      "source_id": "SOURCE",
+      "version": 1,
+      "binding_position": 7,
+      "kind": "tool-read"
+    }
+  ]
+}
+```
+
+- `kind` 仅接受 `session-loaded` 和 `tool-read`。输入上限 64 KiB，必须为单个 JSON 对象，观测数组不能为空。拒绝附加字段与 `--key-stdin` 混用。
+- 项目、来源、中央版本及绑定事件位置须同时匹配。旧版本、已撤销的绑定、冲突、待处理输入、受限来源、重复登记或无法确认来源时拒绝观测，整批失败不输出部分结果。
+- 诊断不解锁密钥，不输出正文、路径、指纹或会话 ID。外部报告只在当前调用中生效，不写入事件库，不改变导出或写回权限。调用方可以伪造报告，`reported` 仅表示报告和定位字段匹配。请只使用受信任探针的结果。
+
+## M2、M3 集成评审
+
+评审覆盖项目检索、导出权限、发布与撤销、首轮请求判定及子进程退出。测试使用临时根和合成输入。
+
+1. 在普通 topic 前新增排序更早的同文件硬链接时，路径去重会跳过已跟踪名称。已在去重前识别所有硬链接，并在可能失败的正文采集前单独保存受限标记。采集失败时不推进游标。原来的普通版本即使尚在历史索引中，也不会再通过搜索或上下文导出披露。已有普通历史不会被追溯擦除。
+2. 当启动器的后代继续持有输出管道时，超时可能被拖长。已在超时或输出超限后主动关闭管道，Windows 默认优先启动原生 Codex。该处理限制探针等待时长，不能保证任意第三方程序的整个进程树均已退出。
+3. 保留适配器原有写权限。诊断没有增加后台采集、自动写索引、模型调用或新的数据库迁移。
+
+```sh
+cargo +stable test --locked --test load_status --test context --test context_cli --test search_scoped
+node --test scripts/compat/common.test.mjs
+```

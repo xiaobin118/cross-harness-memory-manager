@@ -1,9 +1,10 @@
+use crate::context_output::{self, Format};
 use crate::pipe_key::open_vault;
 use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
-use chm::store::{MemorySummary, Store};
+use chm::store::{LoadEvidence, MemorySummary, Store};
 use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -23,7 +24,7 @@ pub struct Cli {
     pub json: bool,
     /// Supply exactly 32 random key bytes via stdin, then close the pipe.
     /// The first vault command associates this state directory with the key.
-    /// Root and audit ignore this option. Incompatible with --take text.
+    /// Root, audit, diagnose and context ignore this option. Incompatible with --take text.
     #[arg(long, global = true)]
     key_stdin: bool,
     #[command(subcommand)]
@@ -58,6 +59,32 @@ enum Memory {
     Recover,
     /// List redacted events in commit order, including review and write links.
     Audit,
+    /// Report project-scoped conflicts, export blockers and byte-identical entries.
+    Diagnose {
+        #[arg(long)]
+        project: String,
+    },
+    /// Separate confirmed file publication from externally reported use.
+    LoadStatus {
+        #[arg(long)]
+        project: String,
+        /// Read one bounded JSON report from stdin. Never store it.
+        #[arg(long, conflicts_with = "key_stdin")]
+        evidence_stdin: bool,
+    },
+    /// Export explicitly selected ordinary revisions from the last scan.
+    Context {
+        #[arg(long)]
+        project: String,
+        #[arg(long, required = true, value_delimiter = ',')]
+        ids: Vec<String>,
+        #[arg(long, value_enum)]
+        format: Option<Format>,
+        #[arg(long, default_value_t = 5)]
+        max_items: usize,
+        #[arg(long, default_value_t = 16384)]
+        max_bytes: usize,
+    },
     /// List current revisions, optionally limited to a registered project.
     List {
         #[arg(long)]
@@ -195,8 +222,32 @@ fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a Regi
 }
 
 impl Cli {
+    pub fn json_errors(&self) -> bool {
+        self.json
+            || matches!(
+                self.command,
+                Command::Memory(Memory::Context {
+                    format: Some(Format::Json),
+                    ..
+                })
+            )
+    }
+
     pub fn run(&self) -> Result<()> {
         let Command::Memory(command) = &self.command;
+        // Global flags can appear on either side of a subcommand. Never
+        // consume a key pipe as JSON, even with mixed flag placement.
+        if self.key_stdin
+            && matches!(
+                command,
+                Memory::LoadStatus {
+                    evidence_stdin: true,
+                    ..
+                }
+            )
+        {
+            return Err(Error::InvalidInput);
+        }
         if self.key_stdin
             && matches!(
                 command,
@@ -236,12 +287,52 @@ impl Cli {
                 *once,
             );
         }
-        // Auditing requires only opaque event metadata, even if the caller
-        // has lost the data key. Never provision a key just to view events.
-        if matches!(command, Memory::Audit) {
+        // Read-only reports never provision a key or unlock sealed snapshots.
+        if matches!(
+            command,
+            Memory::Audit
+                | Memory::Diagnose { .. }
+                | Memory::LoadStatus { .. }
+                | Memory::Context { .. }
+        ) {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
-            return self.print_result("events", store.audit()?);
+            return match command {
+                Memory::Diagnose { project } => {
+                    self.print_result("items", store.diagnose(project)?)
+                }
+                Memory::LoadStatus {
+                    project,
+                    evidence_stdin,
+                } => {
+                    let evidence = evidence_stdin
+                        .then(|| LoadEvidence::read(std::io::stdin().lock()))
+                        .transpose()?;
+                    self.print_result("items", store.load_status(project, evidence)?)
+                }
+                Memory::Context {
+                    project,
+                    ids,
+                    format,
+                    max_items,
+                    max_bytes,
+                } => {
+                    if *max_items == 0
+                        || *max_bytes == 0
+                        || self.json && matches!(format, Some(Format::Md))
+                    {
+                        return Err(Error::InvalidInput);
+                    }
+                    let format =
+                        format.unwrap_or(if self.json { Format::Json } else { Format::Md });
+                    let pack = store.context(project, ids)?;
+                    let bytes = context_output::render(&pack, format, *max_items, *max_bytes)?;
+                    std::io::stdout().lock().write_all(&bytes)?;
+                    Ok(())
+                }
+                Memory::Audit => self.print_result("events", store.audit()?),
+                _ => unreachable!(),
+            };
         }
         let vault = open_vault(&state, self.key_stdin)?;
         match command {
@@ -280,6 +371,9 @@ impl Cli {
             | Memory::Scan { .. }
             | Memory::Watch { .. }
             | Memory::Recover
+            | Memory::Diagnose { .. }
+            | Memory::LoadStatus { .. }
+            | Memory::Context { .. }
             | Memory::Audit => {
                 unreachable!("handled before the general command dispatcher")
             }
