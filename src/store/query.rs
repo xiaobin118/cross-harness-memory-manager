@@ -21,6 +21,13 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<MemorySummary> {
     })
 }
 
+fn is_han(c: char) -> bool {
+    // Unified ideographs, their extensions, and compatibility ideographs.
+    matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' |
+        '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{2ee5f}' |
+        '\u{2f800}'..='\u{2fa1f}' | '\u{30000}'..='\u{3347f}')
+}
+
 impl<K> Store<'_, K> {
     pub fn memories(&self, project: Option<&str>) -> Result<Vec<MemorySummary>> {
         self.summaries(project.map(project_scope), None)
@@ -38,15 +45,36 @@ impl<K> Store<'_, K> {
             return Err(Error::InvalidInput);
         }
         let phrase = format!("\"{}\"", query.replace('"', "\"\""));
+        // unicode61 can tokenize a whole Han sentence as one word. Supplement
+        // ranked phrase matches with exact substrings of the same scoped FTS
+        // rows. For punctuation-bearing Han queries, a token-only match would
+        // silently discard e.g. percent signs, underscores and quotes.
+        let literal = query.chars().any(is_han).then_some(query);
+        let exact = literal.is_some()
+            && query
+                .chars()
+                .any(|c| !c.is_alphanumeric() && !c.is_whitespace());
         let mut statement = self.db.prepare(
-            "SELECT r.memory_id, r.version, r.scope, 1
-             FROM memory_fts f
-             JOIN revisions r ON r.memory_id = f.memory_id AND r.scope = f.scope
-              AND r.version = (SELECT MAX(version) FROM revisions WHERE memory_id = f.memory_id)
-             WHERE f.scope = ?1 AND memory_fts MATCH ?2
-             ORDER BY f.rank, r.memory_id",
+            "WITH ranked AS MATERIALIZED (
+                SELECT f.memory_id, f.rank AS score FROM memory_fts f
+                WHERE f.scope = ?1 AND memory_fts MATCH ?2
+                  AND (NOT ?4 OR instr(f.body, ?3) > 0)
+             ), hits AS (
+                SELECT memory_id, score, 0 AS tier FROM ranked
+                UNION ALL
+                SELECT f.memory_id, NULL, 1 FROM memory_fts f
+                WHERE ?3 IS NOT NULL AND f.scope = ?1 AND instr(f.body, ?3) > 0
+                  AND f.memory_id NOT IN (SELECT memory_id FROM ranked)
+             )
+             SELECT r.memory_id, r.version, r.scope, 1
+             FROM hits h JOIN revisions r ON r.memory_id = h.memory_id AND r.scope = ?1
+              AND r.version = (SELECT MAX(version) FROM revisions WHERE memory_id = h.memory_id)
+             ORDER BY h.tier, h.score, r.memory_id",
         )?;
-        let rows = statement.query_map(params![project_scope(project), phrase], read_summary)?;
+        let rows = statement.query_map(
+            params![project_scope(project), phrase, literal, exact],
+            read_summary,
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
