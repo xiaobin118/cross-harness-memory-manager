@@ -1,180 +1,238 @@
 # Cross-Harness Memory Manager
 
-面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
+`chm` 是一个本地命令行工具。假设你在 DeepSeek Harness（DSH）里记下了发布步骤，换到 Claude Code 后想接着用。你可以按项目搜出这条记忆，查看指定版本，再决定复制一段 Markdown，还是把整份文件发布到 Claude 的 `shared.md`。
 
-**当前分支已完成任务 1–12 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目检索、诊断和导出上下文。冲突裁决和管理器独占的 Claude Markdown 回写均可审计。参见[适配器支持矩阵](docs/adapter-support.md)。
+[快速开始](#快速开始) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
 
-[Windows 与 Linux 验收](docs/adapter-support.md)覆盖 DSH 完整 headless 宿主、Claude Code 和 Codex。`memory load-status` 分开报告文件发布、会话加载和工具读取。只发布 `shared.md` 不保证新会话首轮出现正文。
+> **已有旧库？** 首次正常打开中央库会自动升级到 schema v7，旧版 CLI 无法读取升级后的库。请先停止旧进程，备份整个状态目录和独立发送端，确认密钥可恢复。先升级接收端，再升级发送模块。以下练习使用全新的临时目录。
 
-**多个本地 Agent 可以分别签名并提交观测。** 管理者用 `memory agent grant` 按项目和根目录授权。报告方根据 `load-status` 的 `root_id` 选择已授权端点，用 `memory evidence submit` 单次提交，或通过 `memory evidence serve` 的标准输入连续提交。`memory load-status --project demo --authenticated-only` 只统计授权仍有效的签名观测。参见[签名接入示例](docs/agent-feedback.md)和[会话证据保留规则](docs/session-evidence.md)。
+## 快速开始
 
-**M7 验证了回执丢失后的重试。** 发送方保留最后一份原始签名报告，收到回执后再推进序号。参见[中断恢复与并发测试](docs/agent-recovery.md)、[Claude Code 与 Codex 的接入范围](docs/signed-hosts.md)和[集成评审与性能实测](docs/feedback-reliability.md)。
+你会创建一条发布说明，修改它，再把第 2 版导出为 Markdown。全程用合成文件，不需要安装任何 Agent、配置模型密钥或启动数据库服务。请在**同一个终端**中按顺序操作，每一步只运行适合自己系统的代码块。
 
-**M8 增加了可恢复的本地发送端。** [Node.js 模块](docs/durable-feedback.md)在独立目录加密保存待确认报告，重启后原样重发。接收方可执行 `memory evidence capacity --project demo` 查看[项目剩余额度](docs/evidence-capacity.md)。参见[发送进程中断恢复](docs/sender-recovery.md)与[五分钟资源采样](docs/feedback-soak.md)。
+### 构建 CLI
 
-**M9–M12 的入口**
+准备好 Git 和 [Rust stable（通过 rustup 安装）](https://www.rust-lang.org/tools/install)。Windows 使用 PowerShell 7 和 MSVC C++ 构建工具。Linux 使用 Bash、C 编译器和 make（Ubuntu 可安装 `build-essential`），示例还用 Python 3 读取 JSON。
 
-| 目标 | 命令或说明 |
-| --- | --- |
-| 把审阅过的版本交给另一个 Agent | [按版本和绑定导出](docs/capture-policy.md)，通过 `memory root status` 诊断采集状态 |
-| 恢复过期的待发报告 | [管理方显式终止与备份对账](docs/feedback-termination.md)，按原签名帧和审批摘要处置 |
-| 追踪合并后的使用 | [派生记忆来源与授权](docs/derived-feedback.md)，只给实际观测到的端点记账 |
-| 衡量记忆是否提高任务成功率 | [可复现的五组对照](docs/utility-benchmark.md)，混合检索仍限实验使用 |
-
-**升级提示**　首次正常打开中央库会自动升级到 schema v7。请先停止所有旧进程、备份整个状态目录和独立发送端、确认密钥可恢复。先升级接收端，再升级发送模块。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
-
-## 从哪里开始
-
-新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解当前基线和隔离验收方法。
-
-1. 阅读[已批准的记忆管理架构](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)。第 19–26 节描述中央存储、Mermaid 架构、事件日志、冲突、回写和离线恢复；第 11.1 节规定敏感快照的加密边界。
-2. [任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)覆盖本地反馈闭环。[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)覆盖项目内检索、诊断和上下文导出。
-3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
-
-后续开发可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
-
-## 本地扫描和检索
-
-将 `ROOT` 和 `STATE` 换成相互独立的临时目录。在 `ROOT` 中写一个普通 UTF-8 文件 `topic.md`，正文包含 `orchard`。从 scan 输出读取 `memory_id` 作为 `MEM`。
+首次获取代码时，使用有仓库访问权限的账号克隆本教程对应的分支。已有这份代码可以跳过克隆。
 
 ```sh
-chm --state-dir STATE --json memory root add --harness dsh --project demo --path ROOT
-chm --state-dir STATE --json memory root list
-chm --state-dir STATE --json memory root status --project demo
-chm --state-dir STATE --json memory scan --project demo
-chm --state-dir STATE --json memory list --project demo
-chm --state-dir STATE --json memory show MEM
-chm --state-dir STATE --json memory search orchard --project demo
+git clone --branch dev/m9-m12 https://github.com/xiaobin118/cross-harness-memory-manager.git
 ```
 
-同一来源先后写入 A、B、A 时依次产生三个版本。重复扫描跳过未变字节。三方比较只归一化 CRLF，绑定仍保留端点的原始字节引用。中央单方更新产生 `projection` 候选，双方分歧产生 `conflict`，文件缺失记录 `missing`，已知文件变成不可解析格式时记录 `review`。扫描不写回文件。未识别的新文件只进入适配器清单。一次扫描按来源分别提交，中途出错可重新扫描。
+进入 `cross-harness-memory-manager` 目录，确认能看到 `Cargo.toml`，然后构建。
 
-Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。Codex 与多硬链接文件按敏感内容处理。默认从状态目录的 `key-id` 读取已配置的系统密钥标识，未配置时敏感写入返回 `key-unavailable`。查询只打印元数据，项目范围用摘要表示。
+```sh
+cargo +stable build --release --locked
+```
 
-隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续访问密钥的命令需通过管道提供相同的密钥。`root`、`audit`、`diagnose` 和 `context` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](tests/codex_cli.rs)。
+### 准备临时项目
+
+以下命令只在当前终端把刚构建的 `chm` 加入搜索路径。`$lab` 是本次练习目录，`$state` 保存登记信息和历史版本，`dsh` 和 `claude` 分别模拟两个记忆目录。如果你自定义了 `CARGO_TARGET_DIR`，请把第一行的 `target` 换成对应的构建目录。
+
+**Windows · PowerShell 7**
+
+```powershell
+$env:Path = "$PWD\target\release;$env:Path"
+$lab = Join-Path ([IO.Path]::GetTempPath()) ("chm-" + [guid]::NewGuid().ToString("N"))
+$state = "$lab/state"
+New-Item -ItemType Directory -Path "$lab/dsh", "$lab/claude" | Out-Null
+Set-Content -Encoding utf8 "$lab/dsh/deploy.md" "orchard 发布前先运行测试。"
+```
+
+**Linux · Bash**
+
+```bash
+export PATH="$PWD/target/release:$PATH"
+lab=$(mktemp -d)
+state="$lab/state"
+mkdir "$lab/dsh" "$lab/claude"
+printf '%s\n' 'orchard 发布前先运行测试。' > "$lab/dsh/deploy.md"
+```
+
+### 登记目录并扫描
+
+`root add` 告诉管理器去哪里读文件。`scan` 才采集内容，它不会回写来源。以下命令在两个系统上通用。
+
+```sh
+chm --state-dir "$state" --json memory root add --harness dsh --project demo --path "$lab/dsh"
+chm --state-dir "$state" --json memory root list
+chm --state-dir "$state" --json memory scan --project demo
+chm --state-dir "$state" --json memory search orchard --project demo
+```
+
+`root list` 应只有一个 `demo` 根。扫描结果的 `items[0]` 会显示 `action` 为 `created`、`version` 为 `1`。搜索结果的 `memories[0]` 带有同一个 `memory_id`。搜索只返回元数据，下一步会用这个 ID 取正文。
+
+### 修改同一份记忆
+
+先取出搜索结果中的 ID，再模拟插件改写 `deploy.md`。示例里只有一条命中，实际项目中请先核对结果再选择。
+
+**Windows · PowerShell 7**
+
+```powershell
+$hits = chm --state-dir "$state" --json memory search orchard --project demo | ConvertFrom-Json
+$mem = $hits.memories[0].memory_id
+Set-Content -Encoding utf8 "$lab/dsh/deploy.md" "orchard 发布前先运行测试，再检查构建缓存。"
+```
+
+**Linux · Bash**
+
+```bash
+mem=$(chm --state-dir "$state" --json memory search orchard --project demo |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["memories"][0]["memory_id"])')
+printf '%s\n' 'orchard 发布前先运行测试，再检查构建缓存。' > "$lab/dsh/deploy.md"
+```
+
+再扫描一次，用刚加上的中文词搜索。
+
+```sh
+chm --state-dir "$state" --json memory scan --project demo
+chm --state-dir "$state" --json memory search 缓存 --project demo
+```
+
+对比两次 `scan` 的 `items[0]`，可以看到来源和版本的区别。
+
+| 字段 | 第一次扫描 | 修改后扫描 |
+| --- | --- | --- |
+| `action` | `created` | `adopted` |
+| `source_id` | 标识这个项目、适配器、根和相对路径 | 不变，即使插件用临时文件替换原路径 |
+| `memory_id` | 标识中央库里的记忆 | 不变，可继续使用 `$mem` |
+| `version` | `1` | `2` |
+
+另一个项目即使有同名、同内容的文件，也有独立的 `source_id`。再次扫描未改动的文件不会增加版本。
 
 ## 项目诊断与上下文导出
 
-将 `MEM` 换成检索结果里的 `memory_id`。多个 ID 用逗号分隔。命令使用已有采集记录，磁盘上未扫描的编辑不会自动反映到报告中。需要最新状态时先扫描。
+先确认采集状态，再按 ID 和版本导出。`--require-clean` 会检查上次采集的状态。外部文件发生变化后仍需重新扫描。
 
 ```sh
-chm --state-dir STATE --json memory search 缓存 --project demo
-chm --state-dir STATE --json memory diagnose --project demo
-chm --state-dir STATE --json memory load-status --project demo
-chm --state-dir STATE --json memory evidence list --project demo
-chm --state-dir STATE memory context --project demo --ids MEM --format md
-chm --state-dir STATE --json memory context --project demo --ids MEM --max-items 5 --max-bytes 16384
-chm --state-dir STATE --json memory context --project demo --ids MEM --expect-version VERSION --require-clean
+chm --state-dir "$state" --json memory root status --project demo
+chm --state-dir "$state" --json memory diagnose --project demo
+chm --state-dir "$state" memory context --project demo --ids "$mem" --expect-version 2 --require-clean
 ```
 
-含汉字的查询在 FTS5 短语结果之后补充连续字面命中，包含标点时要求完整字面匹配。纯英文仍按词和短语匹配。对长中文正文，补充扫描会增加开销，见[检索对照](docs/retrieval-baseline.md)。
+本例中 `scanned` 应为 `true`，`dirty` 和 `gap` 为 `false`，`pending` 为 `0`。最后一条命令输出 Markdown，检查 `truncated = false`、版本 `v2` 和正文。
 
-`diagnose` 按项目列出候选及阻断原因。同一登记根下可用普通条目逐字节相同才报告 `duplicate_ids`，不会自动合并。若同一根有大量相同文件，列出所有重复对的开销会按组大小的平方增长。
+> orchard 发布前先运行测试，再检查构建缓存。
 
-| 原因 | 含义 |
-| --- | --- |
-| `open-conflict`、`review` | 存在冲突或端点仍需复核 |
-| `missing`、`unreadable` | 已观察到端点缺失或无法解析 |
-| `pending-input`、`prepared` | 有待投递观察或未完成的写入，检查 `recover` 结果 |
-| `restricted`、`unverified-source` | 来源受限、归属不明、同一目录重复登记，或缺少直接来源证据 |
-
-**只有显式选中的普通 DSH topic 和 Claude shared.md 可以输出正文。** `candidate` 表示通过初步检查，实际导出还会核验快照、来源、版本和绑定。Codex、密封数据和无法验证来源的派生内容只给警告。同批出现其他项目或未知 ID 会整体返回 `item-missing`。复核时输入改变则返回 `stale-version`，请重新查询和选择。
-
-默认输出 Markdown，也可用 `--format json` 或全局 `--json`。按首次选择顺序去重，默认最多 5 项、16,384 个 UTF-8 字节。警告计入项数，元数据、转义和换行计入字节。第一项放不下时也会停止，检查 `truncated`。最小报告超出预算时命令失败。预算约束最终输出，快照复核仍会读取所选普通内容。
-
-导出只写标准输出，不注入会话。Markdown 将外部正文置于围栏内并转义终端控制字符，JSON 解析后保留原文。输出可能包含私人信息，请先审阅，再决定是否交给其他 agent。引用中的指令没有操作授权。
-
-## 监听与离线恢复
-
-```sh
-chm --state-dir STATE --json memory watch --once
-chm --state-dir STATE --json memory watch --interval-ms 30000
-chm --state-dir STATE --json memory recover
-```
-
-`watch --once` 采集并尝试投递一次。前台 `watch` 启动时全扫，之后按文件通知合并扫描，每批输出一行 JSON。默认每 30 秒重扫，即使没有通知也会检查。新增根或更改密钥配置后请重启监听。可用重复的 `scan` 手动采集。
-
-中央库不可用时，已成功采集的快照引用和事件编号保存在独立的 `ingress.sqlite3`。前台监听会报告错误并继续重试，单次执行以非零状态退出。密钥锁定时敏感采集失败，解锁后请运行 `recover`。保留整个状态目录，包括快照、队列和数据库。已确认的队列记录目前也会保留。
-
-`recover` 先核对已有写入授权的 prepared 操作和排队观察，再重放未确认事件并全扫，列出未决计划和冲突。仅预览的计划不会自动执行。重启、通知合并或读取失败后，`gaps` 列出可能漏过中间版本的根 ID。它不能证明某次编辑确实丢失，也无法恢复从未观察到的字节。
-
-## 快照库与验证边界
-
-运行 `cargo +stable test --locked --test vault`。稳定读取时同时保留来源 ID、根 ID、相对路径、资源角色、适配器版本和原始字节。对显式标敏的数据调用 `Vault::put_sensitive`。普通入口 `Vault::put` 遇到已密封的快照、Codex 来源或命中敏感规则的相对路径与正文时会自动加密。规则只能识别部分常见标记，可能误判或漏判。派生内容也需要继承输入的敏感级别。根登记文件仍包含项目名和根路径的明文，请勿把敏感信息放入登记标签或根目录名。
-
-[快照库](src/vault.rs) 通过 RustCrypto XChaCha20-Poly1305 在内存中加密，再持久化不可覆盖的快照。事件只需保存敏感引用中的 `blob_ref` 与 `ciphertext_hash`。恢复时会核对整个封装的摘要并验证密文与快照标识。密钥锁定、密钥不可用、快照缺失和认证失败使用不同错误码。遇到这些错误时，调用方应保留原处理位置。
-
-[系统密钥提供器](src/keys.rs) 使用系统用户凭据库，显式初始化与解锁分开。[Windows 和 Linux 凭据库往返](docs/system-keys.md)、强制终止监听进程、快照缺失和密文损坏均已测试。未测试物理掉电。有关外部观测的来源、有效期和权限限制，见[加载状态诊断](docs/load-status.md)。
-
-## 中央事件库
-
-[Store](src/store.rs) 使用内置 SQLite、WAL 和 FTS5。[首个迁移](migrations/001_core.sql) 在首次打开时执行。一次提交只能修改一条记忆。创建时传入 `None`，更新时传入调用方看到的版本。事件 ID、关联 ID 和采集器 ID 应为不含用户内容的不透明标识。丢失确认时重送原批次，使用新的快照引用会被视为不同载荷。
-
-只有 `Revise` 推进正文版本。观察、冲突和投影确认可以单独推进日志位置。每条采集流从 1 起连续确认，序号有缺口时调用方应保留待投递事件。提交前核对快照与登记项目，旧版无项目证据的快照仍可读，重新采集后才可导入。
-
-为了在快照目录离线时重建全文索引，事件表保留普通版本的索引文本。敏感版本不保存索引文本，替代旧版本后从当前搜索移除，既有普通历史仍保留。登记项目限定检索范围，不能代替用户授权。[第二个中央库迁移](migrations/002_observations.sql) 分开记录共同基线和最后处理的端点状态。正文版本相同的两次观察还要校验来源位置，防止过期扫描覆盖新决定。
-
-```sh
-cargo +stable test --locked --test events --test event_transactions --test event_privacy
-```
-
-## 冲突裁决与中央合并
-
-先运行 `scan` 采集最新文件。用 `conflicts list` 返回的 `conflict_id` 替换 `ID`，从 `conflicts show` 读取 `token` 和可选的来源 ID 列表。
-
-```sh
-chm --state-dir STATE --json memory conflicts list
-chm --state-dir STATE --json memory conflicts show ID
-chm --state-dir STATE --json memory conflicts resolve ID --take central --expected TOKEN
-```
-
-一次裁决处理同一记忆的所有开放分支。选择中央版本保持正文版本不变。选择来源时用 `--take source`，多分支还须指定 `--source SOURCE_ID`。自定义正文用 `--take text` 从标准输入读取 UTF-8 Markdown。输入含敏感内容时自定义结果继承加密策略。令牌绑定已采集的分支、来源处理位置和中央版本，文件系统中尚未扫描的修改不会反映在令牌中。输入变更后重新查看冲突。原请求重试返回第一次的确认。
-
-[裁决记录](src/review.rs) 使用本地操作者标签 `local-user`，保留输入引用和观察事件链。冲突关闭、被否决分支的处理记录和待预览的投影意图在同一事务提交。文件暂时消失、换行变化或数据库重建不会重开已否决的相同内容。仍有冲突时禁止确认回写。
-
-合并时可用同一项目中的来源 ID 或记忆 ID。以下两条预览命令任选其一，再用返回的 `plan_id` 执行。
-
-```sh
-chm --state-dir STATE --json memory merge SRC_A SRC_B
-chm --state-dir STATE --json memory merge SRC_A --into TARGET
-chm --state-dir STATE --json memory apply PLAN
-```
-
-[合并策略](src/review/merge.rs) 按参数顺序拼接当前中央正文，各段之间插入两个 LF。默认创建独立记忆，指定目标时将目标原文放在首段，仅更新该目标。预览保存计划和派生快照，输出脱敏版本差异。执行时重新检查输入版本、引用、作用域和冲突。任何一项变化都需刷新计划。执行合并计划只更新中央库，写入端点需要单独的投影计划。
-
-```sh
-cargo +stable test --locked --test review --test review_group --test review_barrier --test merge --test review_cli
-```
+只想把说明交给另一个 Agent，到这里就可以停下。`context` 只写标准输出，请检查私人信息和外部指令后再手动分享。要让程序读取结果，可添加 `--json` 并检查 `warnings`、`capture_warnings` 和 `truncated`。详见[按版本和绑定导出](docs/capture-policy.md)。
 
 ## 回写与撤销
 
-先登记一个与来源同项目的独立 Claude 临时目录。把登记返回的根 ID 和扫描返回的记忆 ID 填入下列命令。执行 `bind` 即声明该目录的 `shared.md` 由本管理器独占。请选择尚未被其他来源占用的文件，避免插件或编辑器同时写入。
+可选练习，继续用刚才的 `$state` 和 `$mem`。我们把第 2 版发布到空的 `$lab/claude`，随后撤销。`projection bind` 表示你把该目录下的 `shared.md` 交给管理器独占。发布会操作**整个文件**，请不要拿已有个人笔记做实验。
 
-```sh
-chm --state-dir STATE --json memory projection bind MEM --root ROOT_ID --path shared.md
-chm --state-dir STATE --json memory projection plan BINDING_ID
-chm --state-dir STATE --json memory apply PLAN_ID
-chm --state-dir STATE --json memory undo OPERATION_ID
-chm --state-dir STATE --json memory apply REVERSE_PLAN_ID
+<details>
+<summary><strong>Windows · PowerShell 7</strong>　预览、发布和撤销</summary>
+
+登记目标并预览。请先核对 `action` 为 `create`、`path` 为 `shared.md`、`version` 为 `2`。此时还没有写入目标文件。
+
+```powershell
+$target = chm --state-dir "$state" --json memory root add --harness claude --project demo --path "$lab/claude" | ConvertFrom-Json
+$link = chm --state-dir "$state" --json memory projection bind "$mem" --root $target.root.id --path shared.md | ConvertFrom-Json
+$preview = chm --state-dir "$state" --json memory projection plan $link.binding.binding_id | ConvertFrom-Json
+$preview.plan
 ```
 
-从 `binding.binding_id`、`plan.plan_id` 和 `receipt.operation_id` 取得下一步参数。预览会显示创建、替换、无变化或移除。撤销只生成反向计划，执行时仍校验端点状态。撤销首次创建会移除该文件，撤销替换则恢复备份原始字节。中央正文版本保持不变。
+确认后执行计划，查看文件和加载状态。保留操作回执，撤销时需要它。
 
-[回写服务](src/projection.rs) 使用受校验的不可变快照作为备份，在文件发布前提交 `prepared` 操作。中断后再次执行同一 `apply`。目标等于计划结果时补确认，等于原始基线且计划仍有效时重试，其他可读内容则保留并进入冲突审阅。遇到文件占用或目录身份变化时停止写入。未决操作暂时阻止该记忆的其他更新。策略 v1 禁止导出敏感明文，也拒绝覆盖无法按该策略还原的敏感备份。
-
-```sh
-cargo +stable test --locked --lib --test projection --test projection_cli --test projection_guard
+```powershell
+$result = chm --state-dir "$state" --json memory apply $preview.plan.plan_id | ConvertFrom-Json
+Get-Content "$lab/claude/shared.md"
+chm --state-dir "$state" --json memory load-status --project demo
 ```
 
-## 审计与端到端验收
+`undo` 只生成反向计划。
 
-```sh
-chm --state-dir STATE --json memory audit
-cargo +stable test --locked --test cli_loop --test codex_cli --test audit
+```powershell
+$reverse = chm --state-dir "$state" --json memory undo $result.receipt.operation_id | ConvertFrom-Json
+$reverse.plan
 ```
 
-`events` 按提交位置排列。先用 `conflict_id` 定位冲突，按 `correlation_id` 找到同一条处理链，用 `causation_id` 回溯上一步。多分支裁决中，`selected_conflict_id` 表示采纳的外部分支，`resolved_conflict_ids` 包含一起关闭的全部冲突。按 `plan_id` 查看 `projection_observed` 的 `changed` 可区分实际写入与无需改动的确认。自由格式的事件标识会用稳定别名代替，审计不输出正文、快照引用、路径或裁决令牌。
+确认动作是 `remove` 且目标正确后再执行。最后应输出 `False`。
 
-[闭环用例](tests/cli_loop.rs) 让 DSH 和 Claude 从同一个 A 分别改成 B 和 C。选择中央版本保留 v2，回写 B 后可按原始字节恢复 C。选择来源则采纳 C 为 v3，目标无需改写。两条路径均执行恢复、两次扫描和重复 apply，校验版本、文件和审计记录。
+```powershell
+chm --state-dir "$state" --json memory apply $reverse.plan.plan_id
+Test-Path "$lab/claude/shared.md"
+```
 
-协作时可以用实施计划中的任务号标识 issue 或 PR，并附上对应测试结果。测试数据使用临时目录和合成记忆。
+</details>
+
+<details>
+<summary><strong>Linux · Bash</strong>　预览、发布和撤销</summary>
+
+用 Python 3 从 JSON 读取下一步的 ID。登记目标并预览，核对 `action` 为 `create`、`path` 为 `shared.md`、`version` 为 `2`。此时还没有写入目标文件。
+
+```bash
+chm_field() {
+  python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]][sys.argv[2]])' "$@"
+}
+target=$(chm --state-dir "$state" --json memory root add --harness claude --project demo --path "$lab/claude" | chm_field root id)
+binding=$(chm --state-dir "$state" --json memory projection bind "$mem" --root "$target" --path shared.md | chm_field binding binding_id)
+preview=$(chm --state-dir "$state" --json memory projection plan "$binding")
+printf '%s\n' "$preview"
+```
+
+确认后执行计划，查看文件和加载状态。保留回执中的操作 ID，撤销时需要它。
+
+```bash
+plan=$(chm_field plan plan_id <<< "$preview")
+operation=$(chm --state-dir "$state" --json memory apply "$plan" | chm_field receipt operation_id)
+cat "$lab/claude/shared.md"
+chm --state-dir "$state" --json memory load-status --project demo
+```
+
+`undo` 只生成反向计划。
+
+```bash
+reverse=$(chm --state-dir "$state" --json memory undo "$operation")
+printf '%s\n' "$reverse"
+```
+
+确认动作是 `remove` 且目标正确后再执行。最后应输出 `removed`。
+
+```bash
+chm --state-dir "$state" --json memory apply "$(chm_field plan plan_id <<< "$reverse")"
+test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
+```
+
+</details>
+
+查看发布后 `load-status` 中 `harness` 为 `claude` 的那一行。`file_published` 为 `confirmed` 表示文件已发布。这个练习没有启动真实宿主，所以 `session_loaded` 和 `tool_read` 都是 `unknown`。只有相应的观测报告才能说明会话加载或工具读取了正文。详见[加载状态诊断](docs/load-status.md)。
+
+撤销首次创建会移除目标文件，中央库里的第 2 版和 DSH 原文件仍然保留。练习结束后，用 `$lab`（PowerShell）或 `printf '%s\n' "$lab"`（Bash）查看路径，核对后可在文件管理器里删除这次的临时目录。
+
+## 接入自己的项目
+
+新终端不会继承本次练习的路径设置。日常使用时，可以用构建产物的绝对路径调用 `chm`（Windows 为 `target\release\chm.exe`，Linux 为 `target/release/chm`），也可以把可执行文件放在自己已加入 `PATH` 的目录中。
+
+1. 选一个**持久、私有、位于所有记忆目录之外**的状态目录，以后每次都传同一个 `--state-dir`。省略时默认使用当前目录下的 `.chm`，切换目录会看到另一套数据。普通历史正文、登记路径和项目名可能以明文保存，请勿提交到 Git。
+2. 把快速开始中的 `demo` 换成稳定的项目名，`--path` 指向下表中的目录。每个根登记一次。项目名决定查询范围，不能替代文件权限。先用 `root list` 核对登记，再扫描。
+3. 日常按 `scan → search → context` 操作。需要持续采集时，在另一个终端运行 `chm --state-dir "实际状态目录" --json memory watch`。它会扫描该状态目录的所有登记根，默认每 30 秒全扫一次。按 Ctrl+C 停止，添加新根后重启监听。
+
+| `--harness` | `--path` 指向哪里 | 能做什么 |
+| --- | --- | --- |
+| `dsh` | 项目下的 `.dsh/memory/` | 只读第一层 topic Markdown。索引、个人资料和日期日志只列清单 |
+| `claude` | Claude 项目记忆目录或单独的测试目录 | 读取 `shared.md`。仅可回写显式绑定并独占的同项目文件，不改索引 |
+| `codex` | `$CODEX_HOME/memories/` | 只读指定手册、摘要和原始记录。需要密钥，正文不进入普通检索和上下文导出 |
+
+管理器只扫描已登记的目录。未知格式标为 `inventory-only`，不导入正文。Codex 目录可能包含多个项目的记录，登记时指定项目不会按线程过滤。先核对[支持的文件和真实宿主验证范围](docs/adapter-support.md)及[密钥要求](docs/cli-reference.md#本地扫描和检索)。
+
+## 常见问题
+
+表中的 `memory …` 是子命令。排查时保留原来的 `chm --state-dir "$state" --json` 前缀，并把 `demo` 换成已登记的项目名。
+
+| 现象 | 下一步 |
+| --- | --- |
+| 搜索为空 | 核对 `--state-dir`、项目名和 `root list`。运行 `scan` 后用 `memory list --project demo` 检查 `indexed`，并确认文件名受支持 |
+| `stale-version` | 重新搜索和审阅，按新版本导出。不要直接去掉版本检查 |
+| `capture-not-clean` | 用 `memory root status --project demo` 查找异常根，恢复访问后重新扫描。有待投递记录时先看[监听与恢复](docs/cli-reference.md#监听与离线恢复) |
+| `key-unavailable` | 已有库请恢复原密钥。新库采集敏感内容前需配置密钥，CLI 不会自动创建系统凭据。见[管道传入密钥](docs/cli-reference.md#本地扫描和检索)和[系统凭据库测试](docs/system-keys.md) |
+| `open-conflict` 或目标被外部修改 | 先重新扫描并查看 `memory conflicts list`，按[冲突裁决步骤](docs/cli-reference.md#冲突裁决与中央合并)复核后再预览 |
+| 发布成功但新会话没有正文 | 查看 `memory load-status --project demo` 的三个独立状态。需要立即使用时，审阅 `context` 输出并手动提供给会话 |
+
+## 继续阅读
+
+- [命令参考与恢复流程](docs/cli-reference.md)涵盖合并、审计、敏感快照和各命令的参数。也可运行 `chm memory --help` 或 `chm memory context --help`。
+- 接入多个 Agent 时，先看[签名授权](docs/agent-feedback.md)、[可恢复的 Node.js 发送端](docs/durable-feedback.md)、[终止与备份对账](docs/feedback-termination.md)和[派生记忆的授权范围](docs/derived-feedback.md)。
+- [检索效果评测](docs/utility-benchmark.md)和[集成评审](docs/m9-m12-integration.md)介绍默认检索与混合检索实验的差异。
+- 参与开发请先读[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)。
