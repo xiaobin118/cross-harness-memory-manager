@@ -2,7 +2,9 @@ mod claude;
 mod codex;
 mod dsh;
 
-use crate::model::{Access, Descriptor, Harness, RegisteredRoot, SnapshotInput};
+use crate::model::{
+    Descriptor, Harness, RegisteredRoot, ResourceRole, SnapshotEvidence, SnapshotInput,
+};
 use crate::{Error, Result};
 use cap_std::fs::{Dir, Metadata};
 pub use claude::render;
@@ -86,16 +88,22 @@ fn file_key(file: &File) -> io::Result<(u64, u64)> {
     Ok((meta.dev(), meta.ino()))
 }
 
-fn access(harness: Harness, path: &Path) -> Access {
-    let known = match harness {
-        Harness::Dsh => dsh::is_topic(path),
-        Harness::Claude => path == Path::new(claude::TARGET),
-        Harness::Codex => codex::is_artifact(path),
-    };
-    if known {
-        Access::ReadOnly
-    } else {
-        Access::InventoryOnly
+const RULE_VERSION: u32 = 1;
+
+fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
+    match harness {
+        Harness::Dsh if dsh::is_topic(path) => Some(ResourceRole::DshTopic),
+        Harness::Claude if path == Path::new(claude::TARGET) => Some(ResourceRole::ClaudeShared),
+        Harness::Codex if codex::is_artifact(path) => match path.to_str()? {
+            "MEMORY.md" => Some(ResourceRole::CodexHandbook),
+            "raw_memories.md" => Some(ResourceRole::CodexAggregate),
+            "memory_summary.md" => Some(ResourceRole::CodexSummary),
+            _ if path.parent() == Some(Path::new(codex::SUMMARIES)) => {
+                Some(ResourceRole::CodexRolloutSummary)
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -145,8 +153,8 @@ fn discover_once(
     let mut items = Vec::new();
     for path in paths {
         if seen.insert(inventory_key(&dir, &path)?) {
-            let access = access(root.harness, &path);
-            items.push(Descriptor::new(root, path, access)?);
+            let role = resource_role(root.harness, &path);
+            items.push(Descriptor::new(root, path, role)?);
         }
     }
     Ok(items)
@@ -179,9 +187,6 @@ pub fn read(item: &Descriptor) -> Result<SnapshotInput> {
 }
 
 fn read_with(item: &Descriptor, mut after_read: impl FnMut()) -> Result<SnapshotInput> {
-    if item.access() == Access::InventoryOnly {
-        return Err(Error::InventoryOnly);
-    }
     retry(|| read_once(item, &mut after_read))
 }
 
@@ -198,6 +203,7 @@ fn retry<T>(mut operation: impl FnMut() -> Result<T>) -> Result<T> {
 }
 
 fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<SnapshotInput> {
+    let role = item.role.ok_or(Error::InventoryOnly)?;
     let dir = open_root(&item.root)?;
     let handle = open_item(&dir, item.path())?;
     let before = handle.metadata()?;
@@ -217,7 +223,15 @@ fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<Snapsho
     }
     std::str::from_utf8(&bytes).map_err(|_| Error::InventoryOnly)?;
     Ok(SnapshotInput {
+        must_seal: false,
         source_id: item.source_id().clone(),
+        evidence: SnapshotEvidence {
+            root_id: item.root.id().to_owned(),
+            relative_path: item.path().to_owned(),
+            harness: item.root.harness(),
+            rule_version: RULE_VERSION,
+            role,
+        },
         fingerprint: Sha256::digest(&bytes).into(),
         bytes,
     })

@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+chacha20poly1305 = "0.10.1"
+getrandom = "0.4"
+zeroize = "1"
 cap-std = "4"
 clap = { version = "4", features = ["derive"] }
 dunce = "1"
@@ -16,3 +19,10 @@ thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }

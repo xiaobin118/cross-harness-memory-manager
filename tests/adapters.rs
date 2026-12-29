@@ -1,5 +1,5 @@
 use chm::adapter::{discover, read, render};
-use chm::model::{Access, Binding, CanonicalRevision, Harness, RegisteredRoot};
+use chm::model::{Access, Binding, CanonicalRevision, Harness, RegisteredRoot, ResourceRole};
 use std::{fs, path::Path, process::Command};
 
 fn tempdir() -> std::io::Result<tempfile::TempDir> {
@@ -54,6 +54,97 @@ fn same_root_and_bytes_do_not_merge_harnesses_or_distinct_topics() {
     assert_ne!(dsh[0].source_id(), claude[0].source_id());
     assert_ne!(dsh[0].source_id(), dsh[1].source_id());
     assert_eq!(claude[1].access(), Access::InventoryOnly);
+}
+
+#[test]
+fn snapshot_debug_redacts_paths_labels_content_and_fingerprint() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path().join("ROOT-CANARY");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("TOPIC-CANARY.md"),
+        b"# TITLE-CANARY\r\nBODY-CANARY",
+    )
+    .unwrap();
+    let root = root(&dir, Harness::Dsh, "PROJECT-CANARY");
+    let item = discover(&root).unwrap().remove(0);
+    let snapshot = read(&item).unwrap();
+
+    for value in [
+        &root as &dyn std::fmt::Debug,
+        &item,
+        &snapshot,
+        &snapshot.evidence,
+    ] {
+        for text in [format!("{value:?}"), format!("{value:#?}")] {
+            assert!(!text.contains("CANARY"));
+            // Derived Debug prints raw bytes as decimal lists, including in pretty mode.
+            let compact: String = text.split_whitespace().collect();
+            for bytes in [snapshot.bytes.as_slice(), snapshot.fingerprint.as_slice()] {
+                let sequence = bytes
+                    .iter()
+                    .map(u8::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                assert!(!compact.contains(&sequence));
+            }
+        }
+    }
+}
+
+#[test]
+fn snapshot_evidence_survives_replacement_and_distinguishes_artifacts() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    fs::create_dir(dir.join("rollout_summaries")).unwrap();
+    for (harness, name, role) in [
+        (Harness::Dsh, "构建.md", ResourceRole::DshTopic),
+        (Harness::Claude, "shared.md", ResourceRole::ClaudeShared),
+        (Harness::Codex, "MEMORY.md", ResourceRole::CodexHandbook),
+        (
+            Harness::Codex,
+            "raw_memories.md",
+            ResourceRole::CodexAggregate,
+        ),
+        (
+            Harness::Codex,
+            "memory_summary.md",
+            ResourceRole::CodexSummary,
+        ),
+        (
+            Harness::Codex,
+            "rollout_summaries/demo.md",
+            ResourceRole::CodexRolloutSummary,
+        ),
+    ] {
+        let root = root(dir, harness, "demo");
+        let path = dir.join(name);
+        fs::write(&path, b"# First\r\nA").unwrap();
+        let capture = || {
+            let items = discover(&root).unwrap();
+            read(
+                items
+                    .iter()
+                    .find(|item| item.path() == Path::new(name))
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let first = capture();
+        fs::write(dir.join("saving.tmp"), b"# Other\r\nB").unwrap();
+        fs::rename(dir.join("saving.tmp"), &path).unwrap();
+        let second = capture();
+        assert_eq!(first.bytes, b"# First\r\nA");
+        assert_eq!(second.bytes, b"# Other\r\nB");
+        assert_ne!(first.fingerprint, second.fingerprint);
+        assert_eq!(first.source_id, second.source_id);
+        assert_eq!(first.evidence, second.evidence);
+        assert_eq!(first.evidence.root_id, root.id());
+        assert_eq!(first.evidence.relative_path, Path::new(name));
+        assert_eq!(first.evidence.harness, harness);
+        assert_eq!(first.evidence.rule_version, 1);
+        assert_eq!(first.evidence.role, role);
+    }
 }
 
 #[test]

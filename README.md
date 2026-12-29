@@ -2,7 +2,7 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已实现任务 1。** Rust 库可发现和稳定读取三种来源的样本，CLI 提供 `chm memory root add` 与 `chm memory root list`。参见[适配器支持矩阵](docs/adapter-support.md)。加密快照、SQLite 事件库、检索和回写仍待实现。
+**当前分支已实现任务 1 和任务 2 的快照库。** Rust 库可发现和稳定读取三种来源的样本，CLI 提供 `chm memory root add` 与 `chm memory root list`。参见[适配器支持矩阵](docs/adapter-support.md)。快照库提供普通与加密存储。SQLite 事件库、检索和回写仍待实现。
 
 ## 从哪里开始
 
@@ -12,7 +12,15 @@
 2. 按[本地 CLI 实施计划](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)开发。任务 1 从匿名夹具和 adapter 能力矩阵开始。任务 8 给出了端到端验收命令和预期结果。
 3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
 
-开始任务 2 前可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
+后续开发可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
+
+## 快照库与验证边界
+
+运行 `cargo +stable test --locked --test vault`。稳定读取时同时保留来源 ID、根 ID、相对路径、资源角色、适配器版本和原始字节。对显式标敏的数据调用 `Vault::put_sensitive`。普通入口 `Vault::put` 遇到已密封的快照、Codex 来源或命中敏感规则的相对路径与正文时会自动加密。规则只能识别部分常见标记，可能误判或漏判。派生内容也需要继承输入的敏感级别。根登记文件仍包含项目名和根路径的明文，请勿把敏感信息放入登记标签或根目录名。
+
+[快照库](src/vault.rs) 通过 RustCrypto XChaCha20-Poly1305 在内存中加密，再持久化不可覆盖的快照。事件只需保存敏感引用中的 `blob_ref` 与 `ciphertext_hash`。恢复时会核对整个封装的摘要并验证密文与快照标识。密钥锁定、密钥不可用、快照缺失和认证失败使用不同错误码。遇到这些错误时，调用方应保留原处理位置。
+
+[系统密钥提供器](src/keys.rs) 使用系统用户凭据库，显式初始化与解锁分开。测试仅注入合成密钥，已覆盖进程退出后的日志、引用与临时文件检查。尚未验证真实系统密钥库往返、断电恢复或真实持久化游标。任务 3 和 7 还需在数据库、WAL 和离线重放中验证同一边界。
 
 ## 第一条端到端验收用例（待实现）
 

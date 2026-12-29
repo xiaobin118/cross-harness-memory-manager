@@ -1,6 +1,7 @@
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -11,12 +12,20 @@ pub enum Harness {
     Codex,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisteredRoot {
     id: String,
     pub(crate) harness: Harness,
     project: String,
     pub(crate) path: PathBuf,
+}
+
+impl fmt::Debug for RegisteredRoot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegisteredRoot")
+            .field("harness", &self.harness)
+            .finish_non_exhaustive()
+    }
 }
 
 // JSON tuples preserve field boundaries even when paths and labels contain separators.
@@ -85,7 +94,7 @@ impl RegisteredRoot {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SourceId(String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -95,22 +104,45 @@ pub enum Access {
     InventoryOnly,
 }
 
-#[derive(Debug)]
+/// Describes the observed artifact only. It grants no sharing or writing rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResourceRole {
+    DshTopic,
+    ClaudeShared,
+    CodexHandbook,
+    CodexAggregate,
+    CodexSummary,
+    CodexRolloutSummary,
+}
+
 pub struct Descriptor {
     pub(crate) root: RegisteredRoot,
     relative: PathBuf,
     source_id: SourceId,
-    access: Access,
+    pub(crate) role: Option<ResourceRole>,
+}
+
+impl fmt::Debug for Descriptor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Descriptor")
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Descriptor {
-    pub(crate) fn new(root: &RegisteredRoot, relative: PathBuf, access: Access) -> Result<Self> {
+    pub(crate) fn new(
+        root: &RegisteredRoot,
+        relative: PathBuf,
+        role: Option<ResourceRole>,
+    ) -> Result<Self> {
         let source_id = SourceId(identity(("source-v1", root.id(), &relative))?);
         Ok(Self {
             root: root.clone(),
             relative,
             source_id,
-            access,
+            role,
         })
     }
 
@@ -121,15 +153,48 @@ impl Descriptor {
         &self.relative
     }
     pub fn access(&self) -> Access {
-        self.access
+        match self.role {
+            Some(_) => Access::ReadOnly,
+            None => Access::InventoryOnly,
+        }
     }
 }
 
-#[derive(Debug)]
+/// Source metadata captured with the bytes. Paths may themselves be sensitive.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotEvidence {
+    pub root_id: String,
+    pub relative_path: PathBuf,
+    pub harness: Harness,
+    pub rule_version: u32,
+    pub role: ResourceRole,
+}
+
+impl fmt::Debug for SnapshotEvidence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnapshotEvidence")
+            .field("role", &self.role)
+            .field("rule_version", &self.rule_version)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct SnapshotInput {
+    // Only adapter reads can start unclassified. Restoring a sealed snapshot
+    // must never silently downgrade it on its next write.
+    pub(crate) must_seal: bool,
     pub source_id: SourceId,
+    pub evidence: SnapshotEvidence,
     pub bytes: Vec<u8>,
     pub fingerprint: [u8; 32],
+}
+
+impl fmt::Debug for SnapshotInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnapshotInput")
+            .field("evidence", &self.evidence)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct CanonicalRevision {

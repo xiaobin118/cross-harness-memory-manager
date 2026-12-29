@@ -1,6 +1,8 @@
 pub mod adapter;
+pub mod keys;
 pub mod model;
 pub mod registry;
+pub mod vault;
 
 use thiserror::Error;
 
@@ -8,6 +10,16 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("key store access is locked")]
+    KeyLocked,
+    #[error("key or system store is unavailable")]
+    KeyUnavailable,
+    #[error("system randomness unavailable")]
+    RandomUnavailable,
+    #[error("snapshot authentication failed")]
+    AuthenticationFailed,
+    #[error("snapshot is unavailable")]
+    SnapshotMissing,
     #[error("registered directory is unavailable")]
     RootUnavailable,
     #[error("item no longer exists under the available root")]
@@ -29,6 +41,11 @@ pub enum Error {
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::KeyLocked => "key-locked",
+            Self::KeyUnavailable => "key-unavailable",
+            Self::RandomUnavailable => "random-unavailable",
+            Self::AuthenticationFailed => "authentication-failed",
+            Self::SnapshotMissing => "snapshot-missing",
             Self::RootUnavailable => "root-unavailable",
             Self::Missing => "item-missing",
             Self::Unstable => "unstable-read",
