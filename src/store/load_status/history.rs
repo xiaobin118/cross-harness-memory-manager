@@ -1,11 +1,12 @@
-//! Caller-reported observations. These rows are deliberately removable and
-//! never confer trust, advance a revision, or authorize a projection.
+//! Signed and unsigned observations never authorize a projection or advance a revision.
+mod agents;
 use super::{Endpoints, Kind, Observation, Store, read_input};
 use crate::{
     Error, Result,
     model::{Harness, project_scope},
     registry,
 };
+pub use agents::{Agent, SIGNED_LIMIT};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -56,6 +57,7 @@ pub struct EvidenceReceipt {
 
 #[derive(Serialize)]
 pub struct StoredEvidence {
+    pub agent_id: Option<String>,
     pub session_ref: String,
     pub producer: String,
     #[serde(flatten)]
@@ -82,9 +84,12 @@ fn history(
     endpoints: &Endpoints,
 ) -> Result<Vec<StoredEvidence>> {
     let mut stmt = db.prepare(
-        "SELECT session_ref,producer,memory_id,source_id,version,binding_position,kind,recorded_at
-         FROM load_evidence WHERE scope=?1 AND recorded_at>?2
-         AND (?3 IS NULL OR session_ref=?3) ORDER BY recorded_at DESC,rowid DESC",
+        "SELECT e.session_ref,e.producer,e.memory_id,e.source_id,e.version,e.binding_position,e.kind,e.recorded_at,
+                e.agent_id,a.root_id
+         FROM load_evidence e LEFT JOIN evidence_agents a
+           ON e.scope=a.scope AND e.agent_id=a.agent_id AND a.revoked=0
+         WHERE e.scope=?1 AND e.recorded_at>?2
+         AND (?3 IS NULL OR e.session_ref=?3) ORDER BY e.recorded_at DESC,e.rowid DESC",
     )?;
     let mut rows = stmt.query(params![scope, clock(db)? - KEEP_SECONDS, session])?;
     let mut items = Vec::new();
@@ -100,29 +105,135 @@ fn history(
                 _ => return Err(Error::DatabaseIncompatible),
             },
         };
+        let agent_id: Option<String> = row.get(8)?;
+        let authorized_root: Option<String> = row.get(9)?;
+        let current = endpoints.matching(&observation).is_some_and(|i| {
+            agent_id.is_none() || authorized_root.as_ref() == Some(&endpoints.items[i].root_id)
+        });
         items.push(StoredEvidence {
+            agent_id,
             session_ref: row.get(0)?,
             producer: row.get(1)?,
             recorded_at: row.get(7)?,
-            current: endpoints.matching(&observation).is_some(),
+            current,
             observation,
         });
     }
     Ok(items)
 }
 
-pub(super) fn aggregate(db: &Connection, scope: &str, endpoints: &mut Endpoints) -> Result<()> {
+pub(super) fn aggregate(
+    db: &Connection,
+    scope: &str,
+    endpoints: &mut Endpoints,
+    authenticated_only: bool,
+) -> Result<()> {
     let mut seen = HashSet::new();
     for row in history(db, scope, None, endpoints)? {
-        if let Some(i) = endpoints.matching(&row.observation) {
+        if row.current && (!authenticated_only || row.agent_id.is_some()) {
+            let i = endpoints.positions[&row.observation.source_id];
             let item = &mut endpoints.items[i];
             item.apply(row.observation.kind);
             if seen.insert((i, row.session_ref)) {
                 item.recorded_sessions += 1;
+                item.authenticated_sessions += usize::from(row.agent_id.is_some());
             }
         }
     }
     Ok(())
+}
+
+impl SessionReport {
+    fn ids(&self) -> HashSet<&str> {
+        self.observations
+            .iter()
+            .map(|o| o.memory_id.as_str())
+            .collect()
+    }
+
+    fn producer_name(&self) -> &'static str {
+        match self.producer {
+            Producer::External => "external",
+            Producer::DshHeadless => "dsh-headless",
+        }
+    }
+
+    fn reference(&self, scope: &str, agent: Option<&str>) -> Result<String> {
+        let producer = self.producer_name();
+        let bytes = match agent {
+            None => serde_json::to_vec(&("chm-session-v1", scope, producer, &self.session_id))?,
+            Some(id) => serde_json::to_vec(&(
+                "chm-agent-session-v1",
+                scope,
+                id,
+                producer,
+                &self.session_id,
+            ))?,
+        };
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
+
+    fn persist(
+        &self,
+        tx: &Connection,
+        scope: &str,
+        endpoints: &Endpoints,
+        agent: Option<&Agent>,
+    ) -> Result<EvidenceReceipt> {
+        let agent_id = agent.map(|a| a.agent_id.as_str());
+        let session_ref = self.reference(scope, agent_id)?;
+        let producer = self.producer_name();
+        let now = clock(tx)?;
+        tx.execute(
+            "DELETE FROM load_evidence WHERE scope=?1 AND recorded_at<=?2",
+            params![scope, now - KEEP_SECONDS],
+        )?;
+        let mut inserted = 0;
+        let mut write = tx.prepare(
+                    "INSERT INTO load_evidence(scope,session_ref,producer,memory_id,source_id,version,
+                      binding_position,kind,recorded_at,agent_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                      ON CONFLICT DO NOTHING",
+                )?;
+        for event in &self.observations {
+            let i = endpoints.matching(event).ok_or(Error::InvalidInput)?;
+            if agent.is_some_and(|a| a.root_id != endpoints.items[i].root_id) {
+                return Err(Error::ScopeMismatch);
+            }
+            if matches!(self.producer, Producer::DshHeadless)
+                && endpoints.items[i].harness != Harness::Dsh
+            {
+                return Err(Error::ScopeMismatch);
+            }
+            let kind = match event.kind {
+                Kind::SessionLoaded => "session-loaded",
+                Kind::ToolRead => "tool-read",
+            };
+            inserted += write.execute(params![
+                scope,
+                session_ref,
+                producer,
+                event.memory_id,
+                event.source_id,
+                event.version,
+                event.binding_position,
+                kind,
+                now,
+                agent_id
+            ])?;
+        }
+        let total: usize = tx.query_row(
+            "SELECT count(*) FROM load_evidence WHERE scope=?1",
+            [scope],
+            |r| r.get(0),
+        )?;
+        if total > PROJECT_LIMIT {
+            return Err(Error::EvidenceFull);
+        }
+        Ok(EvidenceReceipt {
+            session_ref,
+            inserted,
+        })
+    }
 }
 
 impl<K> Store<'_, K> {
@@ -131,67 +242,8 @@ impl<K> Store<'_, K> {
         self.with_endpoints(
             project,
             TransactionBehavior::Immediate,
-            |tx, scope, endpoints| {
-                let producer = match report.producer {
-                    Producer::External => "external",
-                    Producer::DshHeadless => "dsh-headless",
-                };
-                // A scoped pseudonym, not a secret or an authentication mechanism.
-                let session_ref = format!(
-                    "{:x}",
-                    Sha256::digest(serde_json::to_vec(&(
-                        "chm-session-v1",
-                        scope,
-                        producer,
-                        &report.session_id
-                    ))?)
-                );
-                let now = clock(tx)?;
-                tx.execute(
-                    "DELETE FROM load_evidence WHERE scope=?1 AND recorded_at<=?2",
-                    params![scope, now - KEEP_SECONDS],
-                )?;
-                let mut inserted = 0;
-                let mut write=tx.prepare(
-                "INSERT INTO load_evidence(scope,session_ref,producer,memory_id,source_id,version,
-                  binding_position,kind,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
-                  ON CONFLICT DO NOTHING")?;
-                for event in report.observations {
-                    let i = endpoints.matching(&event).ok_or(Error::InvalidInput)?;
-                    if matches!(report.producer, Producer::DshHeadless)
-                        && endpoints.items[i].harness != Harness::Dsh
-                    {
-                        return Err(Error::ScopeMismatch);
-                    }
-                    let kind = match event.kind {
-                        Kind::SessionLoaded => "session-loaded",
-                        Kind::ToolRead => "tool-read",
-                    };
-                    inserted += write.execute(params![
-                        scope,
-                        session_ref,
-                        producer,
-                        event.memory_id,
-                        event.source_id,
-                        event.version,
-                        event.binding_position,
-                        kind,
-                        now
-                    ])?;
-                }
-                let total: usize = tx.query_row(
-                    "SELECT count(*) FROM load_evidence WHERE scope=?1",
-                    [scope],
-                    |r| r.get(0),
-                )?;
-                if total > PROJECT_LIMIT {
-                    return Err(Error::EvidenceFull);
-                }
-                Ok(EvidenceReceipt {
-                    session_ref,
-                    inserted,
-                })
-            },
+            Some(&report.ids()),
+            |tx, scope, endpoints| report.persist(tx, scope, &endpoints, None),
         )
     }
 
@@ -202,6 +254,7 @@ impl<K> Store<'_, K> {
         self.with_endpoints(
             project,
             TransactionBehavior::Deferred,
+            None,
             |tx, scope, endpoints| history(tx, scope, session, &endpoints),
         )
     }

@@ -10,7 +10,7 @@ use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::json;
 use std::{
-    io::Write,
+    io::{BufRead, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -59,6 +59,9 @@ enum Memory {
     Recover,
     /// List redacted events in commit order, including review and write links.
     Audit,
+    /// Authorize an evidence signer for a single registered project root.
+    #[command(subcommand)]
+    Agent(AgentCommand),
     /// Record, inspect or forget local session evidence.
     #[command(subcommand)]
     Evidence(Evidence),
@@ -74,6 +77,9 @@ enum Memory {
         /// Read one bounded JSON report from stdin. Never store it.
         #[arg(long, conflicts_with = "key_stdin")]
         evidence_stdin: bool,
+        /// Count only signed observations from active root grants.
+        #[arg(long, conflicts_with = "evidence_stdin")]
+        authenticated_only: bool,
     },
     /// Export explicitly selected ordinary revisions from the last scan.
     Context {
@@ -122,7 +128,41 @@ enum Memory {
 }
 
 #[derive(Subcommand)]
+enum AgentCommand {
+    /// Authorize a raw Ed25519 public key (64 lowercase hex digits).
+    Grant {
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        root: String,
+        #[arg(long)]
+        public_key: String,
+    },
+    List {
+        #[arg(long)]
+        project: String,
+    },
+    /// Retire a grant and remove its observations from current status.
+    Revoke {
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        agent: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum Evidence {
+    /// Verify one signed envelope from stdin.
+    Submit {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+    },
+    /// Process signed NDJSON from stdin until EOF, flushing one result per line.
+    Serve {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+    },
     /// Read one session report from stdin and persist validated observations.
     Record {
         #[arg(long, conflicts_with = "key_stdin")]
@@ -221,6 +261,42 @@ enum Root {
     List,
 }
 
+fn serve<K>(store: &Store<'_, K>, project: &str) -> Result<()> {
+    use chm::store::SIGNED_LIMIT;
+    if project.trim().is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // Keep memory bounded even for an unterminated record. Wait for input
+        // outside of all database transactions and registry/collector locks.
+        let n = input
+            .by_ref()
+            .take(SIGNED_LIMIT as u64 + 2)
+            .read_until(b'\n', &mut line)?;
+        if n == 0 {
+            return Ok(());
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+        } else if n > SIGNED_LIMIT {
+            input.skip_until(b'\n')?;
+        }
+        let reply = match store.submit_evidence(project, &line) {
+            Ok(receipt) => json!({"schema_version":SCHEMA_VERSION,"receipt":receipt}),
+            Err(error) => json!({"schema_version":SCHEMA_VERSION,"error":error.code()}),
+        };
+        writeln!(output, "{reply}")?;
+        output.flush()?;
+    }
+}
+
 fn print_root(root: &RegisteredRoot) {
     println!(
         "{}\t{}\t{}\t{}",
@@ -274,7 +350,9 @@ impl Cli {
                 Memory::LoadStatus {
                     evidence_stdin: true,
                     ..
-                } | Memory::Evidence(Evidence::Record { .. })
+                } | Memory::Evidence(
+                    Evidence::Record { .. } | Evidence::Submit { .. } | Evidence::Serve { .. }
+                )
             )
         {
             return Err(Error::InvalidInput);
@@ -322,6 +400,7 @@ impl Cli {
         if matches!(
             command,
             Memory::Audit
+                | Memory::Agent(_)
                 | Memory::Evidence(_)
                 | Memory::Diagnose { .. }
                 | Memory::LoadStatus { .. }
@@ -330,7 +409,29 @@ impl Cli {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
+                Memory::Agent(subcommand) => match subcommand {
+                    AgentCommand::Grant {
+                        project,
+                        root,
+                        public_key,
+                    } => self.print_result("agent", store.grant_agent(project, root, public_key)?),
+                    AgentCommand::List { project } => {
+                        self.print_result("items", store.agents(project)?)
+                    }
+                    AgentCommand::Revoke { project, agent } => {
+                        self.print_result("agent", store.revoke_agent(project, agent)?)
+                    }
+                },
                 Memory::Evidence(subcommand) => match subcommand {
+                    Evidence::Submit { project } => {
+                        let mut bytes = Vec::new();
+                        std::io::stdin()
+                            .lock()
+                            .take(chm::store::SIGNED_LIMIT as u64 + 1)
+                            .read_to_end(&mut bytes)?;
+                        self.print_result("receipt", store.submit_evidence(project, &bytes)?)
+                    }
+                    Evidence::Serve { project } => serve(&store, project),
                     Evidence::Record { project } => {
                         let report = SessionReport::read(std::io::stdin().lock())?;
                         self.print_result("receipt", store.record_evidence(project, report)?)
@@ -353,7 +454,11 @@ impl Cli {
                 Memory::LoadStatus {
                     project,
                     evidence_stdin,
+                    authenticated_only,
                 } => {
+                    if *authenticated_only {
+                        return self.print_result("items", store.authenticated_status(project)?);
+                    }
                     let evidence = evidence_stdin
                         .then(|| LoadEvidence::read(std::io::stdin().lock()))
                         .transpose()?;
@@ -422,6 +527,7 @@ impl Cli {
             | Memory::Recover
             | Memory::Diagnose { .. }
             | Memory::LoadStatus { .. }
+            | Memory::Agent(_)
             | Memory::Evidence(_)
             | Memory::Context { .. }
             | Memory::Audit => {

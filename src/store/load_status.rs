@@ -7,10 +7,13 @@ use crate::{
     model::{Harness, project_scope},
     registry,
 };
-pub use history::{EvidenceReceipt, SessionReport, StoredEvidence};
+pub use history::{Agent, EvidenceReceipt, SIGNED_LIMIT, SessionReport, StoredEvidence};
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -54,6 +57,8 @@ fn read_input<T: DeserializeOwned>(input: impl Read) -> Result<T> {
 
 #[derive(Serialize)]
 pub struct LoadStatus {
+    #[serde(skip)]
+    root_id: String,
     pub memory_id: String,
     pub source_id: String,
     pub harness: Harness,
@@ -64,6 +69,7 @@ pub struct LoadStatus {
     pub tool_read: &'static str,
     pub accepts_evidence: bool,
     pub recorded_sessions: usize,
+    pub authenticated_sessions: usize,
 }
 
 struct Endpoints {
@@ -98,11 +104,25 @@ impl<K> Store<'_, K> {
         project: &str,
         evidence: Option<LoadEvidence>,
     ) -> Result<Vec<LoadStatus>> {
+        self.filtered_status(project, evidence, false)
+    }
+
+    pub fn authenticated_status(&self, project: &str) -> Result<Vec<LoadStatus>> {
+        self.filtered_status(project, None, true)
+    }
+
+    fn filtered_status(
+        &self,
+        project: &str,
+        evidence: Option<LoadEvidence>,
+        authenticated_only: bool,
+    ) -> Result<Vec<LoadStatus>> {
         self.with_endpoints(
             project,
             TransactionBehavior::Deferred,
+            None,
             |tx, scope, mut endpoints| {
-                history::aggregate(tx, scope, &mut endpoints)?;
+                history::aggregate(tx, scope, &mut endpoints, authenticated_only)?;
                 if let Some(report) = evidence {
                     if report.schema_version != registry::SCHEMA_VERSION
                         || report.observations.is_empty()
@@ -125,6 +145,7 @@ impl<K> Store<'_, K> {
         &self,
         project: &str,
         behavior: TransactionBehavior,
+        selected: Option<&HashSet<&str>>,
         action: impl FnOnce(&Transaction<'_>, &str, Endpoints) -> Result<T>,
     ) -> Result<T> {
         if project.trim().is_empty() {
@@ -142,7 +163,9 @@ impl<K> Store<'_, K> {
             .map(|r| (r.id(), r.harness()))
             .collect();
         let tx = Transaction::new_unchecked(&self.db, behavior)?;
-        let reports: HashMap<_, _> = diagnose::reports(&tx, &scope, None, false)?
+        // A writer needs all bindings of the submitted memories, but no other
+        // project's revisions or unrelated entries in a large project.
+        let reports: HashMap<_, _> = diagnose::reports(&tx, &scope, selected, false)?
             .into_iter()
             .map(|d| (d.memory_id, d.reasons))
             .collect();
@@ -151,7 +174,12 @@ impl<K> Store<'_, K> {
         {
             // The confirmation must still be the binding's last observation.
             // Undo can also be confirmed at the same central version.
-            let mut stmt = tx.prepare(
+            let filter = if selected.is_some() {
+                "AND r.memory_id IN (SELECT value FROM json_each(?2))"
+            } else {
+                ""
+            };
+            let mut stmt = tx.prepare(&format!(
                 "SELECT b.memory_id,b.source_id,b.root_id,b.position,r.version,
                 b.last_body=r.body AND b.last_action IN ('created','adopted','confirmed'),
                 EXISTS(SELECT 1 FROM plans p JOIN operations o USING(plan_id)
@@ -162,15 +190,19 @@ impl<K> Store<'_, K> {
                        AND o.expected_ref=b.last_body AND b.last_action='confirmed'
                        AND json_type(e.payload,'$[0].plan.undo_of')='null')
                FROM bindings b JOIN revisions r ON r.memory_id=b.memory_id
-               WHERE r.scope=?1 AND b.source_id IS NOT NULL AND b.root_id IS NOT NULL
+               WHERE r.scope=?1 {filter} AND b.source_id IS NOT NULL AND b.root_id IS NOT NULL
                AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
                ORDER BY b.memory_id,b.source_id",
-            )?;
-            let mut rows = stmt.query([&scope])?;
+            ))?;
+            let mut rows = match selected {
+                Some(ids) => stmt.query([&scope, &serde_json::to_string(ids)?])?,
+                None => stmt.query([&scope])?,
+            };
             while let Some(row) = rows.next()? {
                 let memory_id: String = row.get(0)?;
                 let source_id: String = row.get(1)?;
-                let Some(&harness) = harnesses.get(row.get::<_, String>(2)?.as_str()) else {
+                let root_id: String = row.get(2)?;
+                let Some(&harness) = harnesses.get(root_id.as_str()) else {
                     continue;
                 };
                 let reasons = reports.get(&memory_id).ok_or(Error::DatabaseIncompatible)?;
@@ -178,6 +210,7 @@ impl<K> Store<'_, K> {
                 let current = row.get::<_, Option<bool>>(5)?.unwrap_or(false);
                 positions.insert(source_id.clone(), items.len());
                 items.push(LoadStatus {
+                    root_id,
                     memory_id,
                     source_id,
                     harness,
@@ -188,6 +221,7 @@ impl<K> Store<'_, K> {
                     tool_read: "unknown",
                     accepts_evidence: reasons.is_empty() && (current || published),
                     recorded_sessions: 0,
+                    authenticated_sessions: 0,
                 });
             }
         }

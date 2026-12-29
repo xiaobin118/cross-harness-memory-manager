@@ -54,9 +54,9 @@ pub(super) fn refresh(db: &mut Connection, state: &Path, root: &str) -> Result<(
     central.busy_timeout(Duration::ZERO)?;
     if !matches!(
         central.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)),
-        // Capture can precede Store::open. Both versions use the same
-        // bindings, revisions and operations even before the v5 migration.
-        Ok(4 | 5)
+        // Capture can precede Store::open. These versions share the
+        // binding, revision and operation fields used by refresh.
+        Ok(4..=6)
     ) {
         return Ok(());
     }

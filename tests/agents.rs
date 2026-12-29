@@ -1,0 +1,352 @@
+mod common;
+
+use common::Fixture;
+use ed25519_dalek::{Signer, SigningKey};
+use serde_json::{Value, json};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{BufRead, BufReader, Write},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
+
+const SESSION: &str = "synthetic-session-canary";
+const LIST: &[&str] = &["evidence", "list", "--project", "demo"];
+const STATUS: &[&str] = &["load-status", "--project", "demo", "--authenticated-only"];
+
+fn hex(bytes: &[u8]) -> String {
+    let mut encoded = String::new();
+    for byte in bytes {
+        write!(encoded, "{byte:02x}").unwrap();
+    }
+    encoded
+}
+
+fn fixture() -> (Fixture, String, Value) {
+    let f = Fixture::new();
+    let root = f.register("dsh");
+    f.replace("dsh/topic.md", b"private-topic-canary");
+    f.run(&["scan"]);
+    let item = &f.run(&["load-status", "--project", "demo"])["items"][0];
+    let report = json!({
+        "schema_version":1,"session_id":SESSION,"producer":"dsh-headless",
+        "observations":[observation(item)]
+    });
+    (f, root, report)
+}
+
+fn observation(item: &Value) -> Value {
+    json!({"memory_id":item["memory_id"],"source_id":item["source_id"],
+       "binding_position":item["binding_position"],"version":item["version"],"kind":"session-loaded"})
+}
+
+struct Agent {
+    id: String,
+    key: SigningKey,
+}
+
+impl Agent {
+    fn grant(f: &Fixture, root: &str, seed: u8) -> Self {
+        let key = SigningKey::from_bytes(&[seed; 32]);
+        let response = f.run(&[
+            "agent",
+            "grant",
+            "--project",
+            "demo",
+            "--root",
+            root,
+            "--public-key",
+            &hex(key.verifying_key().as_bytes()),
+        ]);
+        let agent = &response["agent"];
+        assert_eq!(agent["root_id"], root);
+        assert_eq!(agent["revoked"], false);
+        assert_eq!(agent["last_seq"], 0);
+        Self {
+            id: agent["agent_id"].as_str().unwrap().to_owned(),
+            key,
+        }
+    }
+
+    fn sign(&self, seq: u64, report: &Value) -> Value {
+        let payload = json!({"schema_version":1,"agent_id":self.id,"project":"demo",
+            "sequence":seq,"report":report})
+        .to_string();
+        let signature = self
+            .key
+            .sign(format!("chm-evidence-v1\n{payload}").as_bytes());
+        json!({"payload":payload,"signature":hex(&signature.to_bytes())})
+    }
+}
+
+fn command(f: &Fixture) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_chm"));
+    command
+        .current_dir(f.dir())
+        .args(["--state-dir", "state", "--json", "memory", "evidence"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+fn sanitized(text: &str) {
+    for marker in [
+        SESSION,
+        "private-topic-canary",
+        "topic.md",
+        "\"payload\"",
+        "\"signature\"",
+    ] {
+        assert!(!text.contains(marker));
+    }
+}
+
+fn submit(f: &Fixture, input: &Value, success: bool) -> Value {
+    let mut child = command(f)
+        .args(["submit", "--project", "demo"])
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.success(), success);
+    sanitized(&String::from_utf8_lossy(&out.stdout));
+    sanitized(&String::from_utf8_lossy(&out.stderr));
+    if !success {
+        assert!(out.stdout.is_empty());
+    }
+    let reply: Value =
+        serde_json::from_slice(if success { &out.stdout } else { &out.stderr }).unwrap();
+    assert_eq!(reply["schema_version"], 1);
+    if !success {
+        assert!(reply["error"].is_string());
+    }
+    reply["receipt"].clone()
+}
+
+#[test]
+fn bad_signature_wrong_project_or_mixed_roots_cannot_spend_a_sequence() {
+    let (f, root, report) = fixture();
+    let agent = Agent::grant(&f, &root, 11);
+    assert_eq!(
+        f.run(&["agent", "list", "--project", "other"])["items"],
+        json!([])
+    );
+    let mut impersonated = agent.sign(1, &report);
+    let bytes = format!(
+        "chm-evidence-v1\n{}",
+        impersonated["payload"].as_str().unwrap()
+    );
+    let foreign = SigningKey::from_bytes(&[91; 32]);
+    impersonated["signature"] = json!(hex(&foreign.sign(bytes.as_bytes()).to_bytes()));
+    submit(&f, &impersonated, false);
+    fs::create_dir(f.dir().join("another")).unwrap();
+    f.replace("another/topic.md", b"another-file");
+    f.run(&[
+        "root",
+        "add",
+        "--project",
+        "demo",
+        "--harness",
+        "dsh",
+        "--path",
+        "another",
+    ]);
+    f.run(&["scan"]);
+    let view = f.run(STATUS);
+    let other = view["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["source_id"] != report["observations"][0]["source_id"])
+        .unwrap();
+    let mut mixed = report.clone();
+    mixed["observations"]
+        .as_array_mut()
+        .unwrap()
+        .push(observation(other));
+    submit(&f, &agent.sign(1, &mixed), false);
+
+    let mut invalid = agent.sign(1, &report);
+    let payload = invalid["payload"]
+        .as_str()
+        .unwrap()
+        .replace("demo", "other");
+    invalid["payload"] = json!(payload);
+    submit(&f, &invalid, false);
+    invalid["signature"] = json!(hex(&agent
+        .key
+        .sign(format!("chm-evidence-v1\n{payload}").as_bytes())
+        .to_bytes()));
+    submit(&f, &invalid, false);
+    let mut modified = agent.sign(1, &report);
+    modified["payload"] = json!(
+        modified["payload"]
+            .as_str()
+            .unwrap()
+            .replace("session-loaded", "tool-read")
+    );
+    submit(&f, &modified, false);
+    submit(&f, &agent.sign(2, &report), false);
+    assert_eq!(f.run(LIST)["items"], json!([]));
+    assert_eq!(
+        f.run(&["agent", "list", "--project", "demo"])["items"][0]["last_seq"],
+        0
+    );
+    assert_eq!(submit(&f, &agent.sign(1, &report), true)["inserted"], 1);
+}
+
+#[test]
+fn exact_retry_after_forget_does_not_restore_a_forgotten_session() {
+    let (f, root, mut report) = fixture();
+    let agent = Agent::grant(&f, &root, 22);
+    let first = agent.sign(1, &report);
+    let receipt = submit(&f, &first, true);
+    assert_eq!(submit(&f, &first, true)["inserted"], 0);
+    report["session_id"] = json!("different-session");
+    submit(&f, &agent.sign(1, &report), false);
+    let id = receipt["session_ref"].as_str().unwrap();
+    let forget = f.run(&["evidence", "forget", "--project", "demo", "--session", id]);
+    assert_eq!(forget["receipt"]["deleted"], 1);
+    assert_eq!(submit(&f, &first, true)["inserted"], 0);
+    assert_eq!(f.run(LIST)["items"], json!([]));
+    assert_eq!(submit(&f, &agent.sign(2, &report), true)["inserted"], 1);
+    submit(&f, &first, false);
+    for entry in fs::read_dir(f.dir().join("state")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let bytes = fs::read(path).unwrap();
+            for value in [SESSION, first["signature"].as_str().unwrap()] {
+                assert!(!bytes.windows(value.len()).any(|b| b == value.as_bytes()));
+            }
+        }
+    }
+}
+
+#[test]
+fn unsigned_legacy_reports_never_gain_agent_credit() {
+    let (f, root, report) = fixture();
+    let agent = Agent::grant(&f, &root, 33);
+    let mut child = command(&f)
+        .args(["record", "--project", "demo"])
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(report.to_string().as_bytes())
+        .unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+    let view = f.run(STATUS);
+    assert_eq!(view["items"][0]["session_loaded"], "unknown");
+    assert_eq!(view["items"][0]["authenticated_sessions"], 0);
+    assert_eq!(submit(&f, &agent.sign(1, &report), true)["inserted"], 1);
+    let view = f.run(STATUS);
+    assert_eq!(view["items"][0]["session_loaded"], "reported");
+    assert_eq!(view["items"][0]["authenticated_sessions"], 1);
+    assert_eq!(f.run(LIST)["items"].as_array().unwrap().len(), 2);
+}
+
+struct Running(Child);
+
+#[test]
+fn concurrent_duplicate_submissions_commit_once_and_regrant_has_a_new_identity() {
+    let (f, root, report) = fixture();
+    let a = Agent::grant(&f, &root, 66);
+    let signed = a.sign(1, &report);
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let write = || {
+            barrier.wait();
+            submit(&f, &signed, true)
+        };
+        let first = scope.spawn(write);
+        let second = scope.spawn(write);
+        let (x, y) = (first.join().unwrap(), second.join().unwrap());
+        assert_eq!(x["session_ref"], y["session_ref"]);
+        assert_eq!(
+            x["inserted"].as_u64().unwrap() + y["inserted"].as_u64().unwrap(),
+            1
+        );
+    });
+    assert_eq!(f.run(LIST)["items"].as_array().unwrap().len(), 1);
+    f.run(&["agent", "revoke", "--project", "demo", "--agent", &a.id]);
+    let b = Agent::grant(&f, &root, 66);
+    assert_ne!(a.id, b.id);
+    submit(&f, &signed, false);
+    assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 0);
+    assert_eq!(submit(&f, &b.sign(1, &report), true)["inserted"], 1);
+    assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 1);
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn serving_recovers_after_oversized_input_and_rechecks_revocation_while_running() {
+    let (f, root, report) = fixture();
+    let a = Agent::grant(&f, &root, 44);
+    let b = Agent::grant(&f, &root, 55);
+    let mut server = Running(
+        command(&f)
+            .args(["serve", "--project", "demo"])
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = server.0.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if tx.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut input = server.0.stdin.take().unwrap();
+    let mut exchange = |line: &str| -> Value {
+        writeln!(input, "{line}").unwrap();
+        input.flush().unwrap();
+        let text = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        sanitized(&text);
+        serde_json::from_str(&text).unwrap()
+    };
+    let a1 = a.sign(1, &report).to_string();
+    assert_eq!(exchange(&a1)["receipt"]["inserted"], 1);
+    assert!(exchange(&"x".repeat(256 * 1024))["error"].is_string());
+    assert!(exchange("{")["error"].is_string());
+    let b1 = b.sign(1, &report).to_string();
+    assert_eq!(exchange(&b1)["receipt"]["inserted"], 1);
+    assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 2);
+    let revoked = f.run(&["agent", "revoke", "--project", "demo", "--agent", &a.id]);
+    assert_eq!(revoked["agent"]["revoked"], true);
+    assert!(exchange(&a.sign(2, &report).to_string())["error"].is_string());
+    assert_eq!(exchange(&b1)["receipt"]["inserted"], 0);
+    assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 1);
+    let history = f.run(LIST);
+    let rows = history["items"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["agent_id"] == b.id && r["current"] == true)
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r["agent_id"] == a.id && r["current"] == true)
+    );
+    drop(input);
+    assert!(server.0.wait().unwrap().success());
+    reader.join().unwrap();
+    assert!(rx.try_recv().is_err());
+}
