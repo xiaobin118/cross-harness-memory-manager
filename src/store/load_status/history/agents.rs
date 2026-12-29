@@ -155,23 +155,18 @@ impl SessionReport {
                     Decision::ConfirmProjection { source_id, .. } => {
                         source_id.as_str() == event.source_id
                     }
-                    Decision::Projection(step)
-                        if matches!(*step, crate::projection::Step::ProjectionObserved { .. }) =>
-                    {
-                        db.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM operations o JOIN plans p USING(plan_id)
-                             WHERE o.position=?1 AND o.status='confirmed' AND p.binding_id=?2
-                             AND p.root_id=?3 AND p.memory_id=?4 AND p.scope=?5)",
-                            params![
+                    Decision::Projection(step) => match *step {
+                        crate::projection::Step::ProjectionObserved { plan_id } => {
+                            crate::projection::historical_publication(
+                                db,
+                                &plan_id,
                                 event.binding_position,
-                                event.source_id,
-                                agent.root_id,
-                                event.memory_id,
-                                scope
-                            ],
-                            |r| r.get(0),
-                        )?
-                    }
+                                &event.source_id,
+                                &agent.root_id,
+                            )?
+                        }
+                        _ => false,
+                    },
                     _ => false,
                 };
                 if observed {

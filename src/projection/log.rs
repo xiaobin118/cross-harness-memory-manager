@@ -146,6 +146,70 @@ pub(super) fn operation(db: &Connection, id: &str) -> Result<Option<(String, Pro
         .optional()?)
 }
 
+/// Was this confirmation the binding watermark for a forward publication?
+/// An undo has a receipt too. A repeated no-op can leave the old watermark
+/// in place, so its receipt position need never have been a valid endpoint.
+pub(crate) fn historical_publication(
+    db: &Connection,
+    plan_id: &str,
+    position: u64,
+    source: &str,
+    root: &str,
+) -> Result<bool> {
+    let plan = match load(db, plan_id) {
+        Ok(p) => p,
+        Err(Error::Missing | Error::StaleVersion | Error::InvalidInput) => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if plan.undo_of.is_some()
+        || plan.output.is_none()
+        || plan.endpoint.binding_id != source
+        || plan.endpoint.root_id != root
+    {
+        return Ok(false);
+    }
+    let prior = db
+        .query_row(
+            "SELECT o.changed,prev.version,prev.payload FROM operations o
+         JOIN plans p USING(plan_id)
+         JOIN events c ON c.position=o.position
+         JOIN events prep ON prep.event_id=o.operation_id
+         JOIN events prev ON prev.position=?3 AND prev.memory_id=p.memory_id AND prev.scope=p.scope
+         WHERE o.plan_id=?1 AND o.position=?2 AND o.status='confirmed' AND p.status='confirmed'
+           AND o.expected_ref=p.expected_ref AND c.causation_id=o.operation_id
+           AND c.memory_id=p.memory_id AND c.version=p.version AND c.scope=p.scope
+           AND json_extract(prep.payload,'$[0].plan_id')=o.plan_id
+           AND json_extract(prep.payload,'$[0].changed')=o.changed",
+            params![plan_id, position, plan.watermark],
+            |r| {
+                Ok((
+                    r.get::<_, bool>(0)?,
+                    r.get::<_, u64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((changed, version, payload)) = prior else {
+        return Ok(false);
+    };
+    if changed || plan.baseline != plan.output || version < plan.version {
+        return Ok(true);
+    }
+    // Mirror ProjectionObserved below. When the same bytes and version were
+    // already confirmed the position was retained. An initial bind to an
+    // identical file, however, still gets its first publication watermark.
+    let decisions: Vec<Decision> = from_str(&payload)?;
+    Ok(decisions.iter().any(|d| match d {
+        Decision::Projection(step) => {
+            matches!(step.as_ref(), Step::Bound { .. } | Step::Rejected { .. })
+        }
+        Decision::Track(o) => o.source_id.as_str() == source && o.action() != "confirmed",
+        Decision::Resolve(r) => r.selected_source() != Some(source),
+        _ => false,
+    }))
+}
+
 impl Step {
     pub(crate) fn apply(
         &self,

@@ -12,6 +12,7 @@ use crate::{
     store::{Decision, DecisionBatch, Store},
     vault::{BodyRef, Vault},
 };
+pub(crate) use log::historical_publication;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::{fs::File, path::Path};

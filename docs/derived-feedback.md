@@ -40,7 +40,7 @@ chm --state-dir STATE --json memory load-status --project demo --authenticated-o
 - `active-grant-required` 表示目标根缺少有效授权。撤销后，旧记录在保留期内仍可查询，但不再有效。重新授权同一公钥产生新的授权 ID，不会恢复旧记录。
 - 发布后若 A 改版，C 的 `file_published` 仍可为 `confirmed`。已有观测的 `current` 变为假，新序号被拒绝。授权仍有效时，最后一帧的精确重试可补回执，新增 0 条。
 
-资格检查复用中央库 v6 和采集队列 v1。不会保存新的正文、签名载荷或授权副本。以下测试只使用临时根、合成 Markdown 和临时密钥。
+资格检查复用中央库 v7 和采集队列 v1。不会保存新的正文、签名载荷或授权副本。使用[显式终止](feedback-termination.md)处理旧报告时，历史位置必须对应真正生效过的正向投影。撤销收据和保留旧绑定位置的重复发布收据都不能作为依据。以下测试只使用临时根、合成 Markdown 和临时密钥。
 
 ```sh
 cargo +stable test --locked --offline --test agents lineage

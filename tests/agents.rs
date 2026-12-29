@@ -157,6 +157,88 @@ fn terminate(f: &Fixture, frame: &Value, success: bool) -> Value {
 }
 
 #[test]
+fn termination_distinguishes_published_bindings_from_noop_and_undo_receipts() {
+    for existing_match in [false, true] {
+        let (f, _, report) = fixture();
+        let claude = f.register("claude");
+        let agent = Agent::grant(&f, &claude, 73);
+        if existing_match {
+            f.replace("claude/shared.md", b"private-topic-canary");
+        }
+        let memory = report["observations"][0]["memory_id"].as_str().unwrap();
+        let bound = f.run(&[
+            "projection",
+            "bind",
+            memory,
+            "--root",
+            &claude,
+            "--path",
+            "shared.md",
+        ]);
+        let source = bound["binding"]["binding_id"].as_str().unwrap();
+        let apply = |plan: Value| {
+            f.run(&["apply", plan["plan"]["plan_id"].as_str().unwrap()])["receipt"].clone()
+        };
+        let publish = || apply(f.run(&["projection", "plan", source]));
+        let target = || {
+            f.run(STATUS)["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["source_id"] == source)
+                .unwrap()
+                .clone()
+        };
+        let first = publish();
+        assert_eq!(first["changed"], !existing_match);
+        let old = target();
+        assert_eq!(old["binding_position"], first["position"]);
+        let repeated = publish();
+        assert_eq!(repeated["changed"], false);
+        assert_ne!(repeated["position"], first["position"]);
+        assert_eq!(target()["binding_position"], first["position"]);
+        let mut invalid = vec![repeated["position"].clone()];
+        let reason = if existing_match {
+            f.replace("claude/shared.md", b"revision two");
+            "stale-version"
+        } else {
+            let undo = apply(f.run(&["undo", first["operation_id"].as_str().unwrap()]));
+            invalid.push(undo["position"].clone());
+            publish();
+            "stale-binding"
+        };
+        f.run(&["scan"]);
+        assert_eq!(target()["accepts_evidence"], true);
+        let sign = |event: Value| {
+            agent.sign(
+                1,
+                &json!({
+                    "schema_version":1, "session_id":SESSION,
+                    "producer":"external", "observations":[event]
+                }),
+            )
+        };
+        for position in invalid {
+            let mut event = observation(&old);
+            event["binding_position"] = position;
+            let frame = sign(event);
+            assert_eq!(
+                exchange(&f, &frame, &["submit"], false)["error"],
+                "invalid-input"
+            );
+            assert_eq!(terminate(&f, &frame, false)["error"], "invalid-input");
+        }
+        assert_eq!(
+            f.run(&["agent", "list", "--project", "demo"])["items"][0]["last_seq"],
+            0
+        );
+        let real = sign(observation(&old));
+        assert_eq!(terminate(&f, &real, true)["termination"]["reason"], reason);
+        assert_eq!(f.run(LIST)["items"], json!([]));
+    }
+}
+
+#[test]
 fn termination_requires_a_known_older_endpoint_and_the_original_authorized_frame() {
     let (f, root, report) = fixture();
     let a = Agent::grant(&f, &root, 70);
