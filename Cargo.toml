@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 chacha20poly1305 = "0.10.1"
 getrandom = "0.4"
 zeroize = "1"

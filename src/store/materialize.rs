@@ -1,0 +1,95 @@
+use super::{Decision, DecisionBatch, Receipt};
+use crate::{Error, Result};
+use rusqlite::{Transaction, params};
+use serde_json::to_string;
+
+/// Commit and replay both derive the same views from a single event.
+pub(super) fn apply(
+    tx: &Transaction<'_>,
+    batch: &DecisionBatch,
+    receipt: &Receipt,
+    mut index_text: Option<&str>,
+) -> Result<()> {
+    let memory = &batch.memory_id;
+    let Receipt { version, position } = receipt;
+    for decision in &batch.decisions {
+        match decision {
+            Decision::Revise { body } => {
+                if body.indexable().is_some() != index_text.is_some() {
+                    return Err(Error::InvalidInput);
+                }
+                tx.execute(
+                    "INSERT INTO revisions(memory_id, version, scope, body, position)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![memory, version, batch.scope, to_string(body)?, position],
+                )?;
+                tx.execute("DELETE FROM memory_fts WHERE memory_id = ?1", [memory])?;
+                if let Some(text) = index_text.take() {
+                    tx.execute(
+                        "INSERT INTO memory_fts(memory_id, scope, body) VALUES (?1, ?2, ?3)",
+                        params![memory, batch.scope, text],
+                    )?;
+                }
+            }
+            Decision::Observe { source_id, .. } => {
+                // A new observation cannot acknowledge a projection or move its baseline.
+                let changed = tx.execute(
+                    "INSERT INTO bindings(binding_id, memory_id, source_id, version, position)
+                     VALUES (?1, ?2, ?1, ?3, ?4)
+                     ON CONFLICT(source_id) DO UPDATE SET position = excluded.position
+                     WHERE bindings.memory_id = excluded.memory_id",
+                    params![source_id.as_str(), memory, version, position],
+                )?;
+                if changed != 1 {
+                    return Err(Error::ScopeMismatch);
+                }
+            }
+            Decision::ConfirmProjection { source_id, body } => {
+                let changed = tx.execute(
+                    "UPDATE bindings SET baseline = ?1, version = ?2, position = ?3
+                     WHERE source_id = ?4 AND memory_id = ?5",
+                    params![
+                        to_string(body)?,
+                        version,
+                        position,
+                        source_id.as_str(),
+                        memory
+                    ],
+                )?;
+                if changed != 1 {
+                    return Err(Error::InvalidInput);
+                }
+            }
+            Decision::OpenConflict {
+                conflict_id,
+                base,
+                ours,
+                theirs,
+            } => {
+                tx.execute(
+                    "INSERT INTO conflicts(conflict_id, memory_id, base, ours, theirs, position)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        conflict_id,
+                        memory,
+                        to_string(base)?,
+                        to_string(ours)?,
+                        to_string(theirs)?,
+                        position
+                    ],
+                )?;
+            }
+        }
+    }
+    if index_text.is_some() {
+        return Err(Error::InvalidInput);
+    }
+    if let Some((collector, seq)) = &batch.stream {
+        tx.execute(
+            "INSERT INTO consumer_cursors(collector_id, seq, position) VALUES (?1, ?2, ?3)
+             ON CONFLICT(collector_id) DO UPDATE SET seq = excluded.seq, position = excluded.position",
+            params![collector, seq, position],
+        )?;
+    }
+    Ok(())
+}

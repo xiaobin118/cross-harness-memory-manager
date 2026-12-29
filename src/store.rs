@@ -1,0 +1,231 @@
+//! Append-only central log and transactional, rebuildable read models.
+mod event;
+mod materialize;
+
+pub use event::{Decision, DecisionBatch, Receipt, Revision};
+
+use crate::{Error, Result, keys::KeyProvider, model::project_scope, vault::Vault};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use std::{path::Path, time::Duration};
+
+pub struct Store<'a, K> {
+    db: Connection,
+    vault: &'a Vault<K>,
+}
+
+const SCHEMA: &str = include_str!("../migrations/001_core.sql");
+
+impl<'a, K: KeyProvider> Store<'a, K> {
+    pub fn open(path: &Path, vault: &'a Vault<K>) -> Result<Self> {
+        let mut db = Connection::open(path)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(Error::DatabaseIncompatible);
+        }
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA synchronous=FULL;",
+        )?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
+            0 => {
+                tx.execute_batch(SCHEMA)?;
+                tx.pragma_update(None, "user_version", 1)?;
+            }
+            1 => {}
+            _ => return Err(Error::DatabaseIncompatible),
+        }
+        // Check the actual virtual table even when opening an existing database.
+        tx.prepare("SELECT rowid FROM memory_fts WHERE memory_fts MATCH ?1 LIMIT 1")
+            .map_err(|_| Error::DatabaseIncompatible)?;
+        tx.commit()?;
+        Ok(Self { db, vault })
+    }
+
+    /// None expects a new memory. Re-delivery is checked before the version
+    /// guard, so a lost acknowledgement can be recovered even after later edits.
+    pub fn commit(&mut self, expected: Option<u64>, batch: DecisionBatch) -> Result<Receipt> {
+        batch.validate()?;
+        if let Some(receipt) = duplicate(&self.db, &batch)? {
+            return Ok(receipt);
+        }
+        let index_text = batch.prepare(self.vault)?;
+        let payload = serde_json::to_string(&batch.decisions)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another connection may have committed while we resolved the vault.
+        if let Some(receipt) = duplicate(&tx, &batch)? {
+            return Ok(receipt);
+        }
+        let current = current_version(&tx, &batch)?;
+        if expected != current {
+            return Err(Error::StaleVersion);
+        }
+        let version = batch.next_version(current)?;
+        let (collector, seq) = batch.stream.as_ref().map(|(id, n)| (id, *n)).unzip();
+        let position = tx.query_row(
+            "INSERT INTO events(event_id,memory_id,scope,version,correlation_id,causation_id,
+                                collector_id,source_seq,payload,index_text)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) RETURNING position",
+            params![
+                batch.event_id,
+                batch.memory_id,
+                batch.scope,
+                version,
+                batch.correlation_id,
+                batch.causation_id,
+                collector,
+                seq,
+                payload,
+                index_text
+            ],
+            |r| r.get(0),
+        )?;
+        let receipt = Receipt { position, version };
+        materialize::apply(&tx, &batch, &receipt, index_text.as_deref())?;
+        tx.commit()?;
+        Ok(receipt)
+    }
+
+    pub fn head(&self, memory_id: &str) -> Result<Option<Revision>> {
+        let row: Option<(u64, String)> = self
+            .db
+            .query_row(
+                "SELECT version, body FROM revisions WHERE memory_id=?1
+                 ORDER BY version DESC LIMIT 1",
+                [memory_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(version, body)| {
+            Ok(Revision {
+                version,
+                body: serde_json::from_str(&body)?,
+            })
+        })
+        .transpose()
+    }
+
+    pub fn cursor(&self, collector: &str) -> Result<u64> {
+        confirmed(&self.db, collector)
+    }
+
+    pub fn open_conflicts(&self, memory_id: &str) -> Result<Vec<String>> {
+        let mut stmt = self.db.prepare(
+            "SELECT conflict_id FROM conflicts WHERE memory_id=?1 AND status='open'
+             ORDER BY position,conflict_id",
+        )?;
+        let rows = stmt.query_map([memory_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A literal FTS phrase, never a caller-provided MATCH expression.
+    pub fn search(&self, project: &str, query: &str) -> Result<Vec<String>> {
+        if query.trim().is_empty() || query.contains('\0') {
+            return Err(Error::InvalidInput);
+        }
+        let phrase = format!("\"{}\"", query.replace('"', "\"\""));
+        let mut stmt = self.db.prepare(
+            "SELECT memory_id FROM memory_fts WHERE scope=?1 AND memory_fts MATCH ?2
+             ORDER BY rank,memory_id",
+        )?;
+        let rows = stmt.query_map(params![project_scope(project), phrase], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Rebuild only SQLite views. No filesystem reads, key lookups, watcher
+    /// callbacks or projection writes can occur via the shared reducer.
+    pub fn rebuild(&mut self) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "DELETE FROM operations; DELETE FROM plans; DELETE FROM conflicts;
+                          DELETE FROM bindings; DELETE FROM revisions; DELETE FROM memory_fts;
+                          DELETE FROM consumer_cursors;",
+        )?;
+        {
+            let mut stmt = tx.prepare("SELECT * FROM events ORDER BY position")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let (batch, receipt) = decode(row)?;
+                if batch.next_version(current_version(&tx, &batch)?)? != receipt.version {
+                    return Err(Error::StaleVersion);
+                }
+                let text: Option<String> = row.get("index_text")?;
+                materialize::apply(&tx, &batch, &receipt, text.as_deref())?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn confirmed(db: &Connection, collector: &str) -> Result<u64> {
+    Ok(db
+        .query_row(
+            "SELECT seq FROM consumer_cursors WHERE collector_id=?1",
+            [collector],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0))
+}
+
+fn current_version(db: &Connection, batch: &DecisionBatch) -> Result<Option<u64>> {
+    if let Some((collector, n)) = &batch.stream
+        && *n != confirmed(db, collector)? + 1
+    {
+        return Err(Error::SequenceGap);
+    }
+    let head: Option<(u64, String)> = db
+        .query_row(
+            "SELECT version,scope FROM revisions WHERE memory_id=?1 ORDER BY version DESC LIMIT 1",
+            [&batch.memory_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match head {
+        Some((_, scope)) if scope != batch.scope => Err(Error::ScopeMismatch),
+        Some((version, _)) => Ok(Some(version)),
+        None => Ok(None),
+    }
+}
+
+fn duplicate(db: &Connection, batch: &DecisionBatch) -> Result<Option<Receipt>> {
+    let mut stmt = db.prepare("SELECT * FROM events WHERE event_id=?1")?;
+    let mut rows = stmt.query([&batch.event_id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let (stored, receipt) = decode(row)?;
+    if &stored != batch {
+        return Err(Error::EventIdConflict);
+    }
+    Ok(Some(receipt))
+}
+
+fn decode(row: &Row<'_>) -> Result<(DecisionBatch, Receipt)> {
+    if row.get::<_, i64>("schema_version")? != 1 {
+        return Err(Error::DatabaseIncompatible);
+    }
+    let collector: Option<String> = row.get("collector_id")?;
+    let payload: String = row.get("payload")?;
+    let batch = DecisionBatch {
+        event_id: row.get("event_id")?,
+        memory_id: row.get("memory_id")?,
+        scope: row.get("scope")?,
+        correlation_id: row.get("correlation_id")?,
+        causation_id: row.get("causation_id")?,
+        stream: collector.zip(row.get("source_seq")?),
+        decisions: serde_json::from_str(&payload)?,
+    };
+    Ok((
+        batch,
+        Receipt {
+            position: row.get("position")?,
+            version: row.get("version")?,
+        },
+    ))
+}

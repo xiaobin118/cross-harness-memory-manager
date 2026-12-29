@@ -8,7 +8,6 @@ use crate::model::{
 use crate::{Error, Result};
 use cap_std::fs::{Dir, Metadata};
 pub use claude::render;
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read};
@@ -222,19 +221,19 @@ fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<Snapsho
         return Err(Error::Unstable);
     }
     std::str::from_utf8(&bytes).map_err(|_| Error::InventoryOnly)?;
-    Ok(SnapshotInput {
-        must_seal: false,
-        source_id: item.source_id().clone(),
-        evidence: SnapshotEvidence {
+    SnapshotInput::capture(
+        item.source_id().clone(),
+        SnapshotEvidence {
             root_id: item.root.id().to_owned(),
+            scope: Some(crate::model::project_scope(item.root.project())),
             relative_path: item.path().to_owned(),
             harness: item.root.harness(),
             rule_version: RULE_VERSION,
             role,
         },
-        fingerprint: Sha256::digest(&bytes).into(),
         bytes,
-    })
+        false,
+    )
 }
 
 #[cfg(test)]

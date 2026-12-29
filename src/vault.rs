@@ -162,9 +162,7 @@ impl<K: KeyProvider> Vault<K> {
     }
 
     fn store(&self, input: SnapshotInput, sensitive: bool) -> Result<BodyRef> {
-        if input.fingerprint != <[u8; 32]>::from(Sha256::digest(&input.bytes)) {
-            return Err(Error::InvalidInput);
-        }
+        input.validate_capture()?;
         let body = String::from_utf8(input.bytes).map_err(|_| Error::InvalidInput)?;
         let record = Stored {
             source_id: input.source_id,
@@ -265,16 +263,15 @@ impl<K: KeyProvider> Vault<K> {
         });
         let record: Stored =
             serde_json::from_slice(&encoded).map_err(|_| Error::AuthenticationFailed)?;
-        let bytes = record.body.into_bytes();
-        if record.fingerprint != <[u8; 32]>::from(Sha256::digest(&bytes)) {
+        let snapshot = SnapshotInput::capture(
+            record.source_id,
+            record.evidence,
+            record.body.into_bytes(),
+            matches!(reference, BodyRef::Sensitive(_)),
+        )?;
+        if record.fingerprint != snapshot.fingerprint {
             return Err(Error::AuthenticationFailed);
         }
-        Ok(SnapshotInput {
-            must_seal: matches!(reference, BodyRef::Sensitive(_)),
-            source_id: record.source_id,
-            evidence: record.evidence,
-            bytes,
-            fingerprint: record.fingerprint,
-        })
+        Ok(snapshot)
     }
 }

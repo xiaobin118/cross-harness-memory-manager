@@ -2,6 +2,7 @@ pub mod adapter;
 pub mod keys;
 pub mod model;
 pub mod registry;
+pub mod store;
 pub mod vault;
 
 use thiserror::Error;
@@ -10,6 +11,18 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("database operation failed")]
+    Database,
+    #[error("unsupported database schema or SQLite configuration")]
+    DatabaseIncompatible,
+    #[error("event id already identifies another decision")]
+    EventIdConflict,
+    #[error("expected revision does not match the current head")]
+    StaleVersion,
+    #[error("delivery does not follow the confirmed stream prefix")]
+    SequenceGap,
+    #[error("source or project scope does not match")]
+    ScopeMismatch,
     #[error("key store access is locked")]
     KeyLocked,
     #[error("key or system store is unavailable")]
@@ -34,13 +47,26 @@ pub enum Error {
     InvalidInput,
     #[error("filesystem operation failed: {0}")]
     Io(#[from] std::io::Error),
-    #[error("invalid registry data: {0}")]
+    #[error("invalid serialized state")]
     Json(#[from] serde_json::Error),
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(_: rusqlite::Error) -> Self {
+        // Never include SQL arguments, file paths or indexed text in CLI errors.
+        Self::Database
+    }
 }
 
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Database => "database",
+            Self::DatabaseIncompatible => "database-incompatible",
+            Self::EventIdConflict => "event-id-conflict",
+            Self::StaleVersion => "stale-version",
+            Self::SequenceGap => "sequence-gap",
+            Self::ScopeMismatch => "scope-mismatch",
             Self::KeyLocked => "key-locked",
             Self::KeyUnavailable => "key-unavailable",
             Self::RandomUnavailable => "random-unavailable",
