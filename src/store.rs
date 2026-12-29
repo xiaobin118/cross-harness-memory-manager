@@ -73,6 +73,9 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             tx.execute_batch(include_str!("../migrations/006_agents.sql"))?;
             tx.pragma_update(None, "user_version", 6)?;
         }
+        // Also cover existing v6 stores. This optional lookup index adds
+        // no new data fields or compatibility requirements for readers.
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS bindings_by_memory ON bindings(memory_id);")?;
         tx.commit()?;
         Ok(Self { db, vault })
     }

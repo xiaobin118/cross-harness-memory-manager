@@ -121,13 +121,23 @@ fn endpoints(
         .map(|r| (r.id(), r.harness()))
         .collect();
     let ingress = Ingress::read(db, true)?;
-    let mut stmt = db.prepare(
+    // A nullable OR here forces a scan of unrelated bindings on every
+    // observation. Keep all bindings of each selected memory in scope.
+    let filter = if selected.is_some() {
+        "AND b.memory_id IN (SELECT value FROM json_each(?2))"
+    } else {
+        ""
+    };
+    let mut stmt = db.prepare(&format!(
         "SELECT b.memory_id, b.source_id, b.root_id, b.last_action,
                 json_extract(b.last_body,'$.ciphertext_hash') IS NOT NULL, b.last_body IS NULL
          FROM bindings b JOIN revisions r ON r.memory_id=b.memory_id AND r.version=1
-         WHERE r.scope=?1 AND (?2 IS NULL OR b.memory_id IN (SELECT value FROM json_each(?2)))",
-    )?;
-    let mut rows = stmt.query(params![scope, selected])?;
+         WHERE r.scope=?1 {filter}",
+    ))?;
+    let mut rows = match selected {
+        Some(ids) => stmt.query([scope, ids])?,
+        None => stmt.query([scope])?,
+    };
     let mut groups = HashMap::<String, Endpoints>::new();
     while let Some(row) = rows.next()? {
         let group = groups.entry(row.get(0)?).or_default();

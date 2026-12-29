@@ -22,6 +22,29 @@ fn restore_v4(db: &Connection) {
 }
 
 #[test]
+fn reopening_a_v6_store_adds_the_binding_lookup_without_changing_history() {
+    let f = Fixture::new();
+    f.register("dsh");
+    f.replace("dsh/topic.md", b"orchard");
+    f.run(&["scan"]);
+    let before = f.run(&["audit"]);
+    let db = Connection::open(f.dir().join("state/memory.sqlite3")).unwrap();
+    db.execute_batch("DROP INDEX IF EXISTS bindings_by_memory;")
+        .unwrap();
+    assert_eq!(version(&db), 6);
+    assert_eq!(f.run(&["audit"]), before);
+    assert_eq!(version(&db), 6);
+    let column: String = db
+        .query_row(
+            "SELECT name FROM pragma_index_info('bindings_by_memory') WHERE seqno=0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(column, "memory_id");
+}
+
+#[test]
 fn v4_upgrade_preserves_existing_history_and_rebuild_does_not_resurrect_forgotten_evidence() {
     let f = Fixture::new();
     f.register("dsh");
