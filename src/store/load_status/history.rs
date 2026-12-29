@@ -1,6 +1,6 @@
 //! Signed and unsigned observations never authorize a projection or advance a revision.
 mod agents;
-use super::{Endpoints, Kind, Observation, Store, read_input};
+use super::{Endpoints, Kind, Observation, Store, read_input, wire};
 use crate::{
     Error, Result,
     model::{Harness, project_scope},
@@ -26,8 +26,10 @@ enum Producer {
 #[serde(deny_unknown_fields)]
 pub struct SessionReport {
     schema_version: u32,
+    #[serde(deserialize_with = "wire::label")]
     producer: Producer,
     session_id: String,
+    #[serde(deserialize_with = "wire::observations")]
     observations: Vec<Observation>,
 }
 

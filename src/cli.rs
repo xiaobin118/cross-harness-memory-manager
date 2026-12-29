@@ -658,11 +658,17 @@ impl Cli {
     // Both output modes use the same redacted service views. In particular
     // previewing a merge must not expose bodies or vault references via Debug.
     fn print_result(&self, key: &str, view: impl serde::Serialize) -> Result<()> {
+        let mut out = std::io::stdout().lock();
         if self.json {
-            println!("{}", json!({"schema_version": SCHEMA_VERSION, (key): view}));
+            writeln!(
+                out,
+                "{}",
+                json!({"schema_version": SCHEMA_VERSION, (key): view})
+            )?;
         } else {
-            println!("{}", serde_json::to_string_pretty(&view)?);
+            writeln!(out, "{}", serde_json::to_string_pretty(&view)?)?;
         }
+        out.flush()?;
         Ok(())
     }
 

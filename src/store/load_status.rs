@@ -1,6 +1,7 @@
 //! A projection receipt only proves publication. Caller observations are
 //! scoped to one binding watermark and never enter the durable event log.
 mod history;
+mod wire;
 use super::{Store, diagnose};
 use crate::{
     Error, Result, collector,
@@ -29,6 +30,7 @@ struct Observation {
     source_id: String,
     version: u64,
     binding_position: u64,
+    #[serde(deserialize_with = "wire::label")]
     kind: Kind,
 }
 
@@ -36,6 +38,7 @@ struct Observation {
 #[serde(deny_unknown_fields)]
 pub struct LoadEvidence {
     schema_version: u32,
+    #[serde(deserialize_with = "wire::observations")]
     observations: Vec<Observation>,
 }
 
@@ -52,13 +55,12 @@ fn read_input<T: DeserializeOwned>(input: impl Read) -> Result<T> {
     if bytes.len() as u64 > LIMIT {
         return Err(Error::InvalidInput);
     }
-    serde_json::from_slice(&bytes).map_err(|_| Error::InvalidInput)
+    wire::parse(&bytes)
 }
 
 #[derive(Serialize)]
 pub struct LoadStatus {
-    #[serde(skip)]
-    root_id: String,
+    pub root_id: String,
     pub memory_id: String,
     pub source_id: String,
     pub harness: Harness,

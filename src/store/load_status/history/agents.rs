@@ -1,6 +1,6 @@
 //! Local root grants. The signer owns its key. CHM stores only the public key.
 //! Each grant has its own durable sequence, independent of collector offsets.
-use super::{EvidenceReceipt, SessionReport, Store};
+use super::{EvidenceReceipt, SessionReport, Store, wire};
 use crate::{Error, Result, model::project_scope, reconcile::new_id, registry};
 use ed25519_dalek::{Signature, VerifyingKey};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -32,6 +32,7 @@ struct Payload {
     project: String,
     agent_id: String,
     sequence: i64,
+    #[serde(deserialize_with = "wire::object")]
     report: SessionReport,
 }
 
@@ -142,12 +143,11 @@ impl<K> Store<'_, K> {
         if bytes.len() > SIGNED_LIMIT {
             return Err(Error::InvalidInput);
         }
-        let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| Error::InvalidInput)?;
+        let envelope: Envelope = wire::parse(bytes)?;
         if envelope.payload.len() > 64 * 1024 {
             return Err(Error::InvalidInput);
         }
-        let payload: Payload =
-            serde_json::from_str(&envelope.payload).map_err(|_| Error::InvalidInput)?;
+        let payload: Payload = wire::parse(envelope.payload.as_bytes())?;
         if payload.schema_version != registry::SCHEMA_VERSION
             || payload.sequence <= 0
             || payload.project != project
@@ -157,17 +157,39 @@ impl<K> Store<'_, K> {
         payload.report.check()?;
         let id = &payload.agent_id;
         let grant_scope = scope(project)?;
-        let public_key: [u8;32] = self.db.query_row(
-            "SELECT public_key FROM evidence_agents WHERE scope=?1 AND agent_id=?2 AND revoked=0",
-            params![grant_scope,id],
-            |r|r.get(0),
-        ).optional()?.ok_or(Error::AgentDenied)?;
+        let (public_key, last_seq, last_digest) = self
+            .db
+            .query_row(
+                "SELECT public_key,last_seq,last_digest FROM evidence_agents
+             WHERE scope=?1 AND agent_id=?2 AND revoked=0",
+                params![grant_scope, id],
+                |r| {
+                    Ok((
+                        r.get::<_, [u8; 32]>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<[u8; 32]>>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(Error::AgentDenied)?;
         let message = [DOMAIN, envelope.payload.as_bytes()].concat();
         let signature = Signature::from_bytes(&hex::<64>(&envelope.signature)?);
         key(&public_key)?
             .verify_strict(&message, &signature)
             .map_err(|_| Error::AgentDenied)?;
         let digest: [u8; 32] = Sha256::digest(&message).into();
+        // A lost acknowledgement needs only the active grant and committed
+        // cursor from one read snapshot. Ingress may be offline by now.
+        let acknowledged = || -> Result<EvidenceReceipt> {
+            Ok(EvidenceReceipt {
+                session_ref: payload.report.reference(&grant_scope, Some(id))?,
+                inserted: 0,
+            })
+        };
+        if payload.sequence == last_seq && last_digest == Some(digest) {
+            return acknowledged();
+        }
 
         // Reject unauthenticated input before acquiring collector locks. Recheck
         // the grant and cursor inside the same transaction as the observation.
@@ -186,11 +208,8 @@ impl<K> Store<'_, K> {
                     .optional()?
                     .ok_or(Error::AgentDenied)?;
                 if payload.sequence == agent.last_seq && previous == Some(digest) {
-                    // Lost response. In particular, don't recreate a forgotten row.
-                    return Ok(EvidenceReceipt {
-                        session_ref: payload.report.reference(scope, Some(id))?,
-                        inserted: 0,
-                    });
+                    // Another writer committed while this request waited.
+                    return acknowledged();
                 }
                 if agent.last_seq.checked_add(1) != Some(payload.sequence) {
                     return Err(Error::SequenceGap);

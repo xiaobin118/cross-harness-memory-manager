@@ -132,6 +132,57 @@ fn submit(f: &Fixture, input: &Value, success: bool) -> Value {
 }
 
 #[test]
+fn committed_retry_is_independent_of_ingress_availability() {
+    let (f, root, report) = fixture();
+    let agent = Agent::grant(&f, &root, 42);
+    let envelope = agent.sign(1, &report);
+    let first = submit(&f, &envelope, true);
+    assert_eq!(first["inserted"], 1);
+    let ingress = rusqlite::Connection::open(f.dir().join("state/ingress.sqlite3")).unwrap();
+    assert_eq!(
+        ingress
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    ingress.pragma_update(None, "user_version", 2).unwrap();
+    let retry = submit(&f, &envelope, true);
+    assert_eq!(retry["session_ref"], first["session_ref"]);
+    assert_eq!(retry["inserted"], 0);
+    submit(&f, &agent.sign(2, &report), false);
+    assert_eq!(
+        f.run(&["agent", "list", "--project", "demo"])["items"][0]["last_seq"],
+        1
+    );
+    ingress.pragma_update(None, "user_version", 1).unwrap();
+    assert_eq!(f.run(LIST)["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn disconnected_submit_stdout_returns_io_error_after_commit() {
+    let (f, root, report) = fixture();
+    let agent = Agent::grant(&f, &root, 43);
+    let envelope = agent.sign(1, &report);
+    let mut child = command(&f)
+        .args(["submit", "--project", "demo"])
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(envelope.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["error"], "io");
+    assert_eq!(submit(&f, &envelope, true)["inserted"], 0);
+    assert_eq!(f.run(LIST)["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn bad_signature_wrong_project_or_mixed_roots_cannot_spend_a_sequence() {
     let (f, root, report) = fixture();
     let agent = Agent::grant(&f, &root, 11);
@@ -149,7 +200,7 @@ fn bad_signature_wrong_project_or_mixed_roots_cannot_spend_a_sequence() {
     submit(&f, &impersonated, false);
     fs::create_dir(f.dir().join("another")).unwrap();
     f.replace("another/topic.md", b"another-file");
-    f.run(&[
+    let added = f.run(&[
         "root",
         "add",
         "--project",
@@ -161,6 +212,14 @@ fn bad_signature_wrong_project_or_mixed_roots_cannot_spend_a_sequence() {
     ]);
     f.run(&["scan"]);
     let view = f.run(STATUS);
+    assert_eq!(view["items"].as_array().unwrap().len(), 2);
+    for item in view["items"].as_array().unwrap() {
+        if item["source_id"] == report["observations"][0]["source_id"] {
+            assert_eq!(item["root_id"], root);
+        } else {
+            assert_eq!(item["root_id"], added["root"]["id"]);
+        }
+    }
     let other = view["items"]
         .as_array()
         .unwrap()
