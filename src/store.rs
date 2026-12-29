@@ -3,11 +3,13 @@ mod audit;
 mod context;
 mod diagnose;
 mod event;
+mod load_status;
 mod materialize;
 mod query;
 pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextWarning};
 pub use diagnose::Diagnosis;
+pub use load_status::{LoadEvidence, LoadStatus};
 pub use query::MemorySummary;
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};

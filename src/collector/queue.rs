@@ -1,5 +1,5 @@
-//! Local capture never requires a central connection. The immediate
-//! transaction serializes collectors before enumerating a registered root.
+//! Local capture never requires a central connection. The collector holds
+//! the ingress lock across discovery, privacy labels and queue updates.
 use super::{CaptureReport, Delivery, Sample};
 use crate::{
     Error, Result, adapter,
@@ -125,6 +125,21 @@ pub(super) fn capture<K: KeyProvider>(
     vault: &Vault<K>,
     root: &RegisteredRoot,
 ) -> Result<CaptureReport> {
+    let discovery = adapter::discover_for_capture(root)?;
+    // Deduplication may now prefer a different name, even one the adapter
+    // does not read. Block export of every previously tracked alias before
+    // capture can fail (e.g. no key). No sequence or cursor advances here.
+    if !discovery.linked.is_empty() {
+        let labels = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for source in discovery.linked {
+            labels.execute(
+                "INSERT OR IGNORE INTO sealed_sources
+                 SELECT source_id FROM inventory WHERE source_id=?1",
+                [source.as_str()],
+            )?;
+        }
+        labels.commit()?;
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let (stream, mut seq, dirty): (String, u64, bool) = tx.query_row(
         "SELECT collector_id,seq,dirty FROM streams WHERE root_id=?1",
@@ -158,7 +173,7 @@ pub(super) fn capture<K: KeyProvider>(
         report.seen.push((id, sample));
         Ok(())
     };
-    for item in adapter::discover(root)? {
+    for item in discovery.items {
         let source = item.source_id();
         let prior = known.remove(source.as_str());
         if item.access() == Access::InventoryOnly {
@@ -177,7 +192,9 @@ pub(super) fn capture<K: KeyProvider>(
                     if old.evidence != input.evidence || old.source_id != *source {
                         return Err(Error::ScopeMismatch);
                     }
-                    if old.fingerprint == input.fingerprint && (!input.must_seal || old.must_seal) {
+                    if old.fingerprint == input.fingerprint
+                        && (!(input.must_seal || sealed) || old.must_seal)
+                    {
                         body.clone()
                     } else if old.must_seal || sealed {
                         vault.put_sensitive(input)?

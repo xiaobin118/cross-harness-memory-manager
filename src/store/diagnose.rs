@@ -36,7 +36,7 @@ impl<K> Store<'_, K> {
     }
 }
 
-fn state(db: &Connection) -> Result<&Path> {
+pub(super) fn state(db: &Connection) -> Result<&Path> {
     Path::new(db.path().ok_or(Error::InvalidInput)?)
         .parent()
         .ok_or(Error::InvalidInput)
@@ -51,7 +51,7 @@ struct Ingress {
 impl Ingress {
     // One read snapshot of the same sidecar consulted by require_drained.
     // A malformed or inaccessible queue must not look like an empty queue.
-    fn read(db: &Connection) -> Result<Self> {
+    fn read(db: &Connection, include_pending: bool) -> Result<Self> {
         let mut flags = Self::default();
         let path = Path::new(db.path().ok_or(Error::InvalidInput)?);
         let queue = path.with_file_name("ingress.sqlite3");
@@ -62,10 +62,10 @@ impl Ingress {
                 return Err(Error::DatabaseIncompatible);
             }
             let mut stmt = tx.prepare(
-                "SELECT source_id,0 FROM outbox WHERE acknowledged=0
+                "SELECT source_id,0 FROM outbox WHERE ?1 AND acknowledged=0
                  UNION ALL SELECT source_id,1 FROM sealed_sources",
             )?;
-            let mut rows = stmt.query([])?;
+            let mut rows = stmt.query([include_pending])?;
             while let Some(row) = rows.next()? {
                 if row.get::<_, bool>(1)? {
                     flags.restricted.insert(row.get(0)?);
@@ -76,6 +76,10 @@ impl Ingress {
         }
         Ok(flags)
     }
+}
+
+pub(super) fn restricted_sources(db: &Connection) -> Result<HashSet<String>> {
+    Ok(Ingress::read(db, false)?.restricted)
 }
 
 // Only a direct observation or selection of a specific observed branch
@@ -116,7 +120,7 @@ fn endpoints(
         .filter(|r| project_scope(r.project()) == scope && paths[r.path()] == 1)
         .map(|r| (r.id(), r.harness()))
         .collect();
-    let ingress = Ingress::read(db)?;
+    let ingress = Ingress::read(db, true)?;
     let mut stmt = db.prepare(
         "SELECT b.memory_id, b.source_id, b.root_id, b.last_action,
                 json_extract(b.last_body,'$.ciphertext_hash') IS NOT NULL, b.last_body IS NULL
@@ -184,6 +188,15 @@ pub(super) fn diagnosis_filtered(
     scope: &str,
     selected: Option<&HashSet<&str>>,
 ) -> Result<Vec<Diagnosis>> {
+    reports(db, scope, selected, selected.is_none())
+}
+
+pub(super) fn reports(
+    db: &Connection,
+    scope: &str,
+    selected: Option<&HashSet<&str>>,
+    duplicates: bool,
+) -> Result<Vec<Diagnosis>> {
     let selection = selected.map(serde_json::to_string).transpose()?;
     let mut bindings = endpoints(db, scope, selection.as_deref())?;
     // Keep the ID predicate separate from the all-project query. A nullable
@@ -198,13 +211,13 @@ pub(super) fn diagnosis_filtered(
           EXISTS(SELECT 1 FROM conflicts WHERE memory_id=r.memory_id AND status='open'),
           EXISTS(SELECT 1 FROM plans p JOIN operations o USING(plan_id)
                  WHERE p.memory_id=r.memory_id AND o.status='prepared'),
-          CASE WHEN ?2 IS NULL THEN e.index_text END
+          CASE WHEN ?3 THEN e.index_text END
          FROM revisions r JOIN events e ON r.position=e.position
          WHERE r.scope=?1 {filter}
          AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
          ORDER BY r.memory_id",
     ))?;
-    let mut rows = stmt.query(params![scope, selection])?;
+    let mut rows = stmt.query(params![scope, selection, duplicates])?;
     let mut results = Vec::new();
     let mut peers = HashMap::<_, Vec<usize>>::new();
     while let Some(row) = rows.next()? {
@@ -227,7 +240,7 @@ pub(super) fn diagnosis_filtered(
                 .filter(|id| expected.is_none_or(|r| r == id.as_str()))
         });
         if let Some(root) = root {
-            if selected.is_none() && reasons.is_empty() {
+            if duplicates && reasons.is_empty() {
                 // BodyRef.plaintext_hash covers the whole envelope, including
                 // source identity. Hash the verified original UTF-8 bytes
                 // kept for FTS rebuilds instead, preserving CRLF exactly.

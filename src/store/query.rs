@@ -1,4 +1,4 @@
-use super::Store;
+use super::{Store, diagnose};
 use crate::{Error, Result, model::project_scope};
 use rusqlite::{Row, params};
 use serde::Serialize;
@@ -45,6 +45,18 @@ impl<K> Store<'_, K> {
             return Err(Error::InvalidInput);
         }
         let phrase = format!("\"{}\"", query.replace('"', "\"\""));
+        // A new hard link can revoke eligibility before a sealed revision
+        // reaches the central DB. Do not disclose a hit on the old FTS row.
+        let _guard = if self
+            .db
+            .path()
+            .is_some_and(|p| std::path::Path::new(p).ends_with("memory.sqlite3"))
+        {
+            Some(crate::collector::lock(diagnose::state(&self.db)?)?)
+        } else {
+            None
+        };
+        let restricted = diagnose::restricted_sources(&self.db)?;
         // unicode61 can tokenize a whole Han sentence as one word. Supplement
         // ranked phrase matches with exact substrings of the same scoped FTS
         // rows. For punctuation-bearing Han queries, a token-only match would
@@ -69,10 +81,19 @@ impl<K> Store<'_, K> {
              SELECT r.memory_id, r.version, r.scope, 1
              FROM hits h JOIN revisions r ON r.memory_id = h.memory_id AND r.scope = ?1
               AND r.version = (SELECT MAX(version) FROM revisions WHERE memory_id = h.memory_id)
+             WHERE r.memory_id NOT IN (
+               SELECT memory_id FROM bindings WHERE source_id IN (SELECT value FROM json_each(?5))
+             )
              ORDER BY h.tier, h.score, r.memory_id",
         )?;
         let rows = statement.query_map(
-            params![project_scope(project), phrase, literal, exact],
+            params![
+                project_scope(project),
+                phrase,
+                literal,
+                exact,
+                serde_json::to_string(&restricted)?
+            ],
             read_summary,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

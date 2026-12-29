@@ -185,6 +185,49 @@ fn ambiguous_root_is_a_warning_in_both_projects() {
 }
 
 #[test]
+fn an_earlier_hard_link_cannot_leave_the_tracked_body_exportable() {
+    for alias in [".alias", "a.md"] {
+        let f = Fixture::new();
+        let id = f.add("demo", "was ordinary");
+        let ids = [id];
+        let store = f.store();
+        assert_eq!(store.context("demo", &ids).unwrap().items.len(), 1);
+        let dir = f.tmp.path().join("demo");
+        fs::hard_link(dir.join("topic.md"), dir.join(alias)).unwrap();
+        let mut collector = Collector::open(&f.state, &f.vault).unwrap();
+        collector.scan(None).unwrap();
+        assert!(
+            store.search("demo", "ordinary").unwrap().is_empty(),
+            "{alias}"
+        );
+        let report = store.context("demo", &ids).unwrap();
+        assert!(report.items.is_empty(), "{alias}");
+        assert!(report.warnings[0].reasons.contains(&"restricted"));
+        assert!(
+            !serde_json::to_string(&report)
+                .unwrap()
+                .contains("was ordinary")
+        );
+    }
+}
+
+#[test]
+fn known_hard_links_block_export_even_when_capture_cannot_unlock_the_key() {
+    let f = Fixture::new();
+    let ids = [f.add("demo", "was ordinary")];
+    let dir = f.tmp.path().join("demo");
+    fs::hard_link(dir.join("topic.md"), dir.join("a.md")).unwrap();
+    let vault = Vault::unconfigured(f.state.join("vault"), Keys(false));
+    let mut collector = Collector::open(&f.state, &vault).unwrap();
+    assert!(matches!(collector.scan(None), Err(Error::KeyUnavailable)));
+    assert_eq!(collector.pending().unwrap(), 0);
+    assert!(f.store().search("demo", "ordinary").unwrap().is_empty());
+    let report = f.store().context("demo", &ids).unwrap();
+    assert!(report.items.is_empty());
+    assert!(report.warnings[0].reasons.contains(&"restricted"));
+}
+
+#[test]
 fn manager_derived_and_unregistered_heads_are_withheld() {
     let f = Fixture::new();
     let first = f.add("demo", "local only");

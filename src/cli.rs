@@ -4,7 +4,7 @@ use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
-use chm::store::{MemorySummary, Store};
+use chm::store::{LoadEvidence, MemorySummary, Store};
 use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -63,6 +63,14 @@ enum Memory {
     Diagnose {
         #[arg(long)]
         project: String,
+    },
+    /// Separate confirmed file publication from externally reported use.
+    LoadStatus {
+        #[arg(long)]
+        project: String,
+        /// Read one bounded JSON report from stdin. Never store it.
+        #[arg(long, conflicts_with = "key_stdin")]
+        evidence_stdin: bool,
     },
     /// Export explicitly selected ordinary revisions from the last scan.
     Context {
@@ -227,6 +235,19 @@ impl Cli {
 
     pub fn run(&self) -> Result<()> {
         let Command::Memory(command) = &self.command;
+        // Global flags can appear on either side of a subcommand. Never
+        // consume a key pipe as JSON, even with mixed flag placement.
+        if self.key_stdin
+            && matches!(
+                command,
+                Memory::LoadStatus {
+                    evidence_stdin: true,
+                    ..
+                }
+            )
+        {
+            return Err(Error::InvalidInput);
+        }
         if self.key_stdin
             && matches!(
                 command,
@@ -269,13 +290,25 @@ impl Cli {
         // Read-only reports never provision a key or unlock sealed snapshots.
         if matches!(
             command,
-            Memory::Audit | Memory::Diagnose { .. } | Memory::Context { .. }
+            Memory::Audit
+                | Memory::Diagnose { .. }
+                | Memory::LoadStatus { .. }
+                | Memory::Context { .. }
         ) {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Diagnose { project } => {
                     self.print_result("items", store.diagnose(project)?)
+                }
+                Memory::LoadStatus {
+                    project,
+                    evidence_stdin,
+                } => {
+                    let evidence = evidence_stdin
+                        .then(|| LoadEvidence::read(std::io::stdin().lock()))
+                        .transpose()?;
+                    self.print_result("items", store.load_status(project, evidence)?)
                 }
                 Memory::Context {
                     project,
@@ -339,6 +372,7 @@ impl Cli {
             | Memory::Watch { .. }
             | Memory::Recover
             | Memory::Diagnose { .. }
+            | Memory::LoadStatus { .. }
             | Memory::Context { .. }
             | Memory::Audit => {
                 unreachable!("handled before the general command dispatcher")
