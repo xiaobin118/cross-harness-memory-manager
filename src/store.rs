@@ -30,7 +30,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if !(0..=2).contains(&version) {
+        if !(0..=3).contains(&version) {
             return Err(Error::DatabaseIncompatible);
         }
         if version == 0 {
@@ -41,7 +41,10 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             .map_err(|_| Error::DatabaseIncompatible)?;
         if version < 2 {
             tx.execute_batch(include_str!("../migrations/002_observations.sql"))?;
-            tx.pragma_update(None, "user_version", 2)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("../migrations/003_review.sql"))?;
+            tx.pragma_update(None, "user_version", 3)?;
         }
         tx.commit()?;
         Ok(Self { db, vault })
@@ -50,6 +53,27 @@ impl<'a, K: KeyProvider> Store<'a, K> {
     /// None expects a new memory. Re-delivery is checked before the version
     /// guard, so a lost acknowledgement can be recovered even after later edits.
     pub fn commit(&mut self, expected: Option<u64>, batch: DecisionBatch) -> Result<Receipt> {
+        // These decisions must be constructed by the corresponding service,
+        // never accepted directly from a deserialized event.
+        if batch.decisions.iter().any(|d| {
+            matches!(
+                d,
+                Decision::Resolve(_)
+                    | Decision::Track(_)
+                    | Decision::MergePlanned(_)
+                    | Decision::MergeApplied(_)
+            )
+        }) {
+            return Err(Error::InvalidInput);
+        }
+        self.commit_internal(expected, batch)
+    }
+
+    pub(crate) fn commit_internal(
+        &mut self,
+        expected: Option<u64>,
+        batch: DecisionBatch,
+    ) -> Result<Receipt> {
         batch.validate()?;
         if let Some(receipt) = duplicate(&self.db, &batch)? {
             return Ok(receipt);
@@ -64,6 +88,22 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             return Ok(receipt);
         }
         let current = current_version(&tx, &batch)?;
+        if batch
+            .decisions
+            .iter()
+            .any(|d| matches!(d, Decision::ConfirmProjection { .. }))
+            && (batch
+                .decisions
+                .iter()
+                .any(|d| matches!(d, Decision::OpenConflict { .. }))
+                || tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM conflicts WHERE memory_id=?1 AND status='open')",
+                    [&batch.memory_id],
+                    |row| row.get::<_, bool>(0),
+                )?)
+        {
+            return Err(Error::StaleVersion);
+        }
         if expected != current {
             return Err(Error::StaleVersion);
         }
@@ -141,7 +181,8 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
-            "DELETE FROM operations; DELETE FROM plans; DELETE FROM bindings;
+            "DELETE FROM projection_intents; DELETE FROM merge_plans;
+             DELETE FROM operations; DELETE FROM plans; DELETE FROM bindings;
                           DELETE FROM conflicts; DELETE FROM revisions; DELETE FROM memory_fts;
                           DELETE FROM consumer_cursors;",
         )?;

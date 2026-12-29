@@ -2,7 +2,7 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已实现任务 1–4。** CLI 可以登记根目录、扫描本地编辑、记录冲突并按项目查询版本。人工裁决、文件回写和离线恢复仍待接入。参见[适配器支持矩阵](docs/adapter-support.md)。
+**当前分支已实现任务 1–5。** CLI 可以登记根目录、扫描本地编辑、按项目查询版本、裁决冲突并预览和执行中央记忆合并。文件回写和离线恢复仍待接入。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
@@ -49,6 +49,34 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 
 ```sh
 cargo +stable test --locked --test events --test event_transactions --test event_privacy
+```
+
+## 冲突裁决与中央合并
+
+先运行 `scan` 采集最新文件。用 `conflicts list` 返回的 `conflict_id` 替换 `ID`，从 `conflicts show` 读取 `token` 和可选的来源 ID 列表。
+
+```sh
+chm --state-dir STATE --json memory conflicts list
+chm --state-dir STATE --json memory conflicts show ID
+chm --state-dir STATE --json memory conflicts resolve ID --take central --expected TOKEN
+```
+
+一次裁决处理同一记忆的所有开放分支。选择中央版本保持正文版本不变。选择来源时用 `--take source`，多分支还须指定 `--source SOURCE_ID`。自定义正文用 `--take text` 从标准输入读取 UTF-8 Markdown。输入含敏感内容时自定义结果继承加密策略。令牌绑定已采集的分支、来源处理位置和中央版本，文件系统中尚未扫描的修改不会反映在令牌中。输入变更后重新查看冲突。原请求重试返回第一次的确认。
+
+[裁决记录](src/review.rs) 使用本地操作者标签 `local-user`，保留输入引用和观察事件链。冲突关闭、被否决分支的处理记录和待预览的投影意图在同一事务提交。文件暂时消失、换行变化或数据库重建不会重开已否决的相同内容。仍有冲突时禁止确认回写。
+
+合并时可用同一项目中的来源 ID 或记忆 ID。以下两条预览命令任选其一，再用返回的 `plan_id` 执行。
+
+```sh
+chm --state-dir STATE --json memory merge SRC_A SRC_B
+chm --state-dir STATE --json memory merge SRC_A --into TARGET
+chm --state-dir STATE --json memory apply PLAN
+```
+
+[合并策略](src/review/merge.rs) 按参数顺序拼接当前中央正文，各段之间插入两个 LF。默认创建独立记忆，指定目标时将目标原文放在首段，仅更新该目标。预览保存计划和派生快照，输出脱敏版本差异。执行时重新检查输入版本、引用、作用域和冲突。任何一项变化都需刷新计划。当前 `apply` 只提交中央合并，不改动 harness 文件。
+
+```sh
+cargo +stable test --locked --test review --test review_group --test review_barrier --test merge --test review_cli
 ```
 
 ## 第一条端到端验收用例（待实现）

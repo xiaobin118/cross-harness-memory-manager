@@ -49,6 +49,7 @@ impl Observation {
             // A v1 binding has no root until its first verified snapshot.
             tx.execute(
                 "UPDATE bindings SET position=?1, last_body=coalesce(?2,last_body), last_head=?3, last_action=?4,
+                    last_rejected=CASE WHEN ?2 IS NULL THEN last_rejected ELSE ?4='rejected' END,
                     root_id=?9,
                     conflict_id=?5, baseline=CASE WHEN ?6 THEN ?2 ELSE baseline END,
                     version=CASE WHEN ?6 THEN ?3 ELSE version END
@@ -101,6 +102,7 @@ mod tests {
         let mut db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("../../migrations/001_core.sql"))?;
         db.execute_batch(include_str!("../../migrations/002_observations.sql"))?;
+        db.execute_batch(include_str!("../../migrations/003_review.sql"))?;
         let tx = db.transaction()?;
         tx.execute_batch(
             "INSERT INTO events(event_id,memory_id,scope,version,correlation_id,payload)

@@ -22,6 +22,9 @@ pub struct DecisionBatch {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Decision {
+    Resolve(Box<crate::review::Resolution>),
+    MergePlanned(Box<crate::review::MergeIntent>),
+    MergeApplied(Box<crate::review::MergeIntent>),
     Track(crate::reconcile::Observation),
     Revise {
         body: BodyRef,
@@ -57,10 +60,14 @@ pub struct Revision {
 impl DecisionBatch {
     /// Pass opaque identifiers. Do not use paths or titles as event metadata.
     pub fn new(event_id: &str, memory_id: &str, project: &str, decision: Decision) -> Self {
+        Self::scoped(event_id, memory_id, &project_scope(project), decision)
+    }
+
+    pub(crate) fn scoped(event_id: &str, memory_id: &str, scope: &str, decision: Decision) -> Self {
         Self {
             event_id: event_id.into(),
             memory_id: memory_id.into(),
-            scope: project_scope(project),
+            scope: scope.into(),
             correlation_id: event_id.into(),
             causation_id: None,
             stream: None,
@@ -145,6 +152,16 @@ impl DecisionBatch {
         let mut text = None;
         for decision in &self.decisions {
             match decision {
+                Decision::Resolve(resolution) => {
+                    for body in resolution.bodies() {
+                        load(body)?;
+                    }
+                }
+                Decision::MergePlanned(plan) | Decision::MergeApplied(plan) => {
+                    for body in plan.bodies() {
+                        load(body)?;
+                    }
+                }
                 Decision::Track(observation) => {
                     if let Some(body) = &observation.local {
                         let snapshot = load(body)?;

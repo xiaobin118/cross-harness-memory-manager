@@ -76,13 +76,14 @@ struct Binding {
     latest: Option<BodyRef>,
     last_action: Option<String>,
     last_head: Option<u64>,
+    last_rejected: bool,
 }
 
 fn binding<K>(store: &Store<'_, K>, id: &SourceId) -> Result<Option<Binding>> {
     let row = store
         .db
         .query_row(
-            "SELECT memory_id, position, baseline, last_body, last_action, last_head
+            "SELECT memory_id, position, baseline, last_body, last_action, last_head, last_rejected
          FROM bindings WHERE source_id=?1",
             [id.as_str()],
             |r| {
@@ -93,20 +94,24 @@ fn binding<K>(store: &Store<'_, K>, id: &SourceId) -> Result<Option<Binding>> {
                     r.get::<_, Option<String>>(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(memory, position, base, latest, last_action, last_head)| {
-        Ok(Binding {
-            memory,
-            position,
-            baseline: base.as_deref().map(serde_json::from_str).transpose()?,
-            latest: latest.as_deref().map(serde_json::from_str).transpose()?,
-            last_action,
-            last_head,
-        })
-    })
+    row.map(
+        |(memory, position, base, latest, last_action, last_head, last_rejected)| {
+            Ok(Binding {
+                memory,
+                position,
+                baseline: base.as_deref().map(serde_json::from_str).transpose()?,
+                latest: latest.as_deref().map(serde_json::from_str).transpose()?,
+                last_action,
+                last_head,
+                last_rejected,
+            })
+        },
+    )
     .transpose()
 }
 
@@ -153,23 +158,26 @@ fn observe<K: KeyProvider>(
         ObservedSnapshot::Missing => (None, Action::Missing),
         ObservedSnapshot::Unreadable => (None, Action::Review),
         ObservedSnapshot::Present(input) => {
-            let identical = match latest {
-                Some(reference) => {
-                    let previous = store.vault.snapshot(reference)?;
-                    previous.fingerprint == input.fingerprint
-                        && previous.evidence == input.evidence
-                        && (!input.must_seal || reference.indexable().is_none())
-                }
-                None => false,
-            };
+            let previous = latest.map(|r| store.vault.snapshot(r)).transpose()?;
+            let comparable = previous.as_ref().filter(|p| p.evidence == input.evidence);
+            let identical = comparable.is_some_and(|p| {
+                p.fingerprint == input.fingerprint && (!input.must_seal || p.must_seal)
+            });
             if identical
                 && let Some(b) = &prior
                 && !matches!(b.last_action.as_deref(), Some("missing" | "unreadable"))
-                && (b.last_head == expected || b.last_action.as_deref() == Some("rejected"))
+                && (b.last_head == expected || b.last_rejected)
             {
                 return Ok(item);
             }
             let action = match (&prior, &head) {
+                (Some(b), _)
+                    if b.last_rejected
+                        && let Some(p) = comparable
+                        && adapter::normalized(p)? == adapter::normalized(&input)? =>
+                {
+                    Action::Rejected
+                }
                 (Some(b), Some(current)) => compare(store.vault, b, &input, current)?,
                 _ => Action::Created,
             };
@@ -224,7 +232,7 @@ fn observe<K: KeyProvider>(
         }
         _ => start(Decision::Track(observation)),
     };
-    item.version = store.commit(expected, batch)?.version;
+    item.version = store.commit_internal(expected, batch)?.version;
     item.action = action.as_str().into();
     Ok(item)
 }

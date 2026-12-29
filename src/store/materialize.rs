@@ -12,8 +12,28 @@ pub(super) fn apply(
 ) -> Result<()> {
     let memory = &batch.memory_id;
     let Receipt { version, position } = receipt;
+    match batch.decisions.as_slice() {
+        [Decision::MergePlanned(_)] => {}
+        [Decision::MergeApplied(plan), Decision::Revise { body }] if body == &plan.output => {}
+        [Decision::Resolve(r)] if r.revision().is_none() => {}
+        [Decision::Resolve(r), Decision::Revise { body }] if r.revision() == Some(body) => {}
+        decisions
+            if decisions.iter().any(|d| {
+                matches!(
+                    d,
+                    Decision::Resolve(_) | Decision::MergePlanned(_) | Decision::MergeApplied(_)
+                )
+            }) =>
+        {
+            return Err(Error::InvalidInput);
+        }
+        _ => {}
+    }
     for decision in &batch.decisions {
         match decision {
+            Decision::Resolve(r) => r.apply(tx, memory, &batch.scope, receipt)?,
+            Decision::MergePlanned(plan) => plan.apply(tx, memory, &batch.scope, receipt, false)?,
+            Decision::MergeApplied(plan) => plan.apply(tx, memory, &batch.scope, receipt, true)?,
             Decision::Track(observation) => observation.apply(tx, memory, receipt)?,
             Decision::Revise { body } => {
                 if body.indexable().is_some() != index_text.is_some() {
@@ -47,7 +67,9 @@ pub(super) fn apply(
             }
             Decision::ConfirmProjection { source_id, body } => {
                 let changed = tx.execute(
-                    "UPDATE bindings SET baseline = ?1, version = ?2, position = ?3
+                    "UPDATE bindings SET baseline = ?1, version = ?2, position = ?3,
+                     last_body=?1, last_rejected=0, last_action='confirmed',
+                     last_head=CASE WHEN root_id IS NOT NULL THEN ?2 END
                      WHERE source_id = ?4 AND memory_id = ?5",
                     params![
                         to_string(body)?,

@@ -98,7 +98,7 @@ impl RegisteredRoot {
 pub struct SourceId(String);
 
 impl SourceId {
-    fn derive(root_id: &str, relative: &Path) -> Result<Self> {
+    pub(crate) fn derive(root_id: &str, relative: &Path) -> Result<Self> {
         Ok(Self(identity(("source-v1", root_id, relative))?))
     }
 
@@ -130,6 +130,7 @@ pub enum Access {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ResourceRole {
+    ManagerRevision,
     DshTopic,
     ClaudeShared,
     CodexHandbook,

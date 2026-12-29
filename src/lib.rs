@@ -3,6 +3,7 @@ pub mod keys;
 pub mod model;
 pub mod reconcile;
 pub mod registry;
+pub mod review;
 pub mod store;
 pub mod vault;
 
