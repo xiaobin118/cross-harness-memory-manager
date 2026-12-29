@@ -1,12 +1,18 @@
+use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
-use chm::reconcile::{open_vault, scan};
+use chm::reconcile::open_vault;
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
 use chm::store::{MemorySummary, Store};
+use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::json;
-use std::path::PathBuf;
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Parser)]
 #[command(name = "chm", version)]
@@ -34,6 +40,17 @@ enum Memory {
         #[arg(long)]
         project: Option<String>,
     },
+    /// Collect edits in the foreground, with a periodic full scan.
+    Watch {
+        /// Maximum time between full scans, in milliseconds.
+        #[arg(long, default_value_t = 30000, value_parser = clap::value_parser!(u32).range(1..))]
+        interval_ms: u32,
+        /// Complete just the initial capture and delivery attempt.
+        #[arg(long)]
+        once: bool,
+    },
+    /// Resume interrupted writes, replay queued observations and rescan.
+    Recover,
     /// List current revisions, optionally limited to a registered project.
     List {
         #[arg(long)]
@@ -184,28 +201,40 @@ impl Cli {
         )
         .then(|| registry::read_lock(&state))
         .transpose()?;
-        let mut roots = registry::list(&state)?.roots;
+        let roots = registry::list(&state)?.roots;
         // Opening SQLite may itself create files. Check every root, even when
         // the requested scan is limited to a different project.
         if roots.iter().any(|root| state.starts_with(root.path())) {
             return Err(Error::InvalidInput);
         }
+        // Ingress must remain available even when opening the central store
+        // would fail. The collector opens it only when delivery is attempted.
+        if let Memory::Watch { once, interval_ms } = command {
+            return self.watch(
+                &state,
+                &roots,
+                Duration::from_millis(u64::from(*interval_ms)),
+                *once,
+            );
+        }
         let vault = open_vault(&state)?;
-        let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
-        let memories = match command {
-            Memory::Root(_) => unreachable!("root commands use only the registry"),
+        match command {
+            Memory::Recover => {
+                let report = Collector::open(&state, &vault)?.recover()?;
+                return self.print_result("recovery", report);
+            }
             Memory::Scan { project } => {
-                if let Some(project) = project {
-                    roots.retain(|root| root.project() == project);
-                }
-                let items = scan(&mut store, &roots)?;
+                let report = Collector::open(&state, &vault)?.scan(project.as_deref())?;
                 if self.json {
                     println!(
                         "{}",
-                        json!({"schema_version": SCHEMA_VERSION, "items": items})
+                        json!({"schema_version": SCHEMA_VERSION, "items": report.items, "gaps": report.gaps})
                     );
                 } else {
-                    for item in &items {
+                    for root in &report.gaps {
+                        println!("gap\t{root}");
+                    }
+                    for item in &report.items {
                         println!(
                             "{}\t{}\tv{}\t{}",
                             item.source_id.as_str(),
@@ -216,6 +245,13 @@ impl Cli {
                     }
                 }
                 return Ok(());
+            }
+            _ => {}
+        }
+        let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
+        let memories = match command {
+            Memory::Root(_) | Memory::Scan { .. } | Memory::Watch { .. } | Memory::Recover => {
+                unreachable!("handled before opening the central store")
             }
             Memory::List { project } => store.memories(project.as_deref())?,
             Memory::Show { memory_id } => {
@@ -288,6 +324,55 @@ impl Cli {
             }
         }
         Ok(())
+    }
+
+    fn watch(
+        &self,
+        state: &Path,
+        roots: &[RegisteredRoot],
+        interval: Duration,
+        once: bool,
+    ) -> Result<()> {
+        if roots.is_empty() && !once {
+            return Err(Error::RootUnavailable);
+        }
+        let mut watcher = Watcher::new(roots);
+        let vault = open_vault(state)?;
+        let mut collector = Collector::open(state, &vault)?;
+        collector.mark_restart()?;
+        loop {
+            let mut failure = None;
+            for wake in watcher.next_batch(interval) {
+                if wake.gap {
+                    collector.mark_dirty(&wake.root_id)?;
+                }
+                if let Err(error) = collector.capture(&wake.root_id) {
+                    // capture already persisted the dirty flag for this root.
+                    // Try the remaining roots and drain successes before
+                    // reporting a single unreadable root or locked key.
+                    failure.get_or_insert(error);
+                }
+            }
+            let report = collector.drain();
+            if once {
+                if let Some(error) = failure {
+                    return Err(error);
+                }
+                return self.print_result("watch", report?);
+            }
+            let mut line = json!({"schema_version":SCHEMA_VERSION});
+            if let Some(error) = failure {
+                line["capture_error"] = json!(error.code());
+            }
+            match report {
+                Ok(report) => line["watch"] = serde_json::to_value(report)?,
+                Err(error) => line["delivery_error"] = json!(error.code()),
+            }
+            // One flushed record per batch, even while delivery is offline.
+            let mut output = std::io::stdout().lock();
+            writeln!(output, "{line}")?;
+            output.flush()?;
+        }
     }
 
     // Both output modes use the same redacted service views. In particular

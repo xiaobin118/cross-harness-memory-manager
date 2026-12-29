@@ -22,6 +22,7 @@ pub struct DecisionBatch {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Decision {
+    Ingress(Box<crate::collector::Delivery>),
     Projection(Box<crate::projection::Step>),
     Resolve(Box<crate::review::Resolution>),
     MergePlanned(Box<crate::review::MergeIntent>),
@@ -153,6 +154,16 @@ impl DecisionBatch {
         let mut text = None;
         for decision in &self.decisions {
             match decision {
+                Decision::Ingress(delivery) => {
+                    if let Some(body) = delivery.body() {
+                        let snapshot = load(body)?;
+                        if snapshot.source_id != delivery.source_id
+                            || snapshot.evidence.root_id != delivery.root_id
+                        {
+                            return Err(Error::ScopeMismatch);
+                        }
+                    }
+                }
                 Decision::Projection(step) => step.verify(vault, &self.scope)?,
                 Decision::Resolve(resolution) => {
                     for body in resolution.bodies() {

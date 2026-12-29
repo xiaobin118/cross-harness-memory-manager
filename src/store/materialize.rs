@@ -31,6 +31,14 @@ pub(super) fn apply(
     }
     for decision in &batch.decisions {
         match decision {
+            Decision::Ingress(delivery) => {
+                if batch.event_id != delivery.event_id
+                    || batch.stream.as_ref().map(|(s, n)| (s.as_str(), *n))
+                        != Some((delivery.collector_id.as_str(), delivery.seq))
+                {
+                    return Err(Error::InvalidInput);
+                }
+            }
             Decision::Projection(step) => step.apply(tx, memory, &batch.scope, receipt)?,
             Decision::Resolve(r) => r.apply(tx, memory, &batch.scope, receipt)?,
             Decision::MergePlanned(plan) => plan.apply(tx, memory, &batch.scope, receipt, false)?,

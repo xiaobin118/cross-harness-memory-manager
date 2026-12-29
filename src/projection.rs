@@ -446,6 +446,45 @@ impl<K: KeyProvider> Store<'_, K> {
     /// Serialize physical writers across processes. SQLite also fences this
     /// memory from prepare through readback, including across process crashes.
     pub fn apply(&mut self, id: &str, root: &RegisteredRoot) -> Result<ProjectionReceipt> {
+        let dir = Path::new(self.db.path().ok_or(Error::InvalidInput)?)
+            .parent()
+            .ok_or(Error::InvalidInput)?;
+        let _capture = crate::collector::lock(dir)?;
+        if log::operation(&self.db, id)?.is_none_or(|(s, _)| s != "confirmed") {
+            let plan = log::load(&self.db, id)?;
+            crate::collector::require_drained(&self.db, &plan.memory_id)?;
+        }
+        self.recover_projection(id, root, None)
+    }
+
+    /// Capture and recovery hold the same state lock. Only the two states
+    /// pinned by this exact plan can be consumed as echoes across a crash.
+    pub(crate) fn is_projection_echo(
+        &self,
+        id: &str,
+        source: &SourceId,
+        sample: &crate::collector::Sample,
+    ) -> Result<bool> {
+        use crate::collector::Sample;
+        let plan = log::load(&self.db, id)?;
+        if plan.endpoint.binding_id != source.as_str() {
+            return Err(Error::ScopeMismatch);
+        }
+        let observed = match sample {
+            Sample::Present(body) => Some(self.vault.get(body)?),
+            Sample::Missing => None,
+            Sample::Unreadable => return Ok(false),
+        };
+        Ok(observed == bytes(self.vault, &plan.baseline)?
+            || observed == bytes(self.vault, &plan.output)?)
+    }
+
+    pub(crate) fn recover_projection(
+        &mut self,
+        id: &str,
+        root: &RegisteredRoot,
+        drift: Option<crate::collector::Sample>,
+    ) -> Result<ProjectionReceipt> {
         let path =
             Path::new(self.db.path().ok_or(Error::InvalidInput)?).with_file_name("projection.lock");
         let lock = File::options()
@@ -471,6 +510,21 @@ impl<K: KeyProvider> Store<'_, K> {
         plan.endpoint.check(root)?;
         plan.check_policy()?;
         log::validate(&self.db, &plan)?;
+        if let Some(drift) = drift {
+            use crate::collector::Sample;
+            let unreadable = matches!(drift, Sample::Unreadable);
+            let found = match drift {
+                Sample::Present(body) => {
+                    let input = self.vault.snapshot(&body)?;
+                    if input.source_id.as_str() != plan.endpoint.binding_id {
+                        return Err(Error::ScopeMismatch);
+                    }
+                    Some(input)
+                }
+                _ => None,
+            };
+            return self.reject(&plan, found, true, unreadable);
+        }
         let baseline = bytes(self.vault, &plan.baseline)?;
         let output = bytes(self.vault, &plan.output)?;
         let current = self.read_for_apply(&plan, root, operation.is_some())?;

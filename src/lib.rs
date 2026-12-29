@@ -1,4 +1,5 @@
 pub mod adapter;
+pub mod collector;
 mod file_ops;
 pub mod keys;
 pub mod model;
@@ -8,6 +9,7 @@ pub mod registry;
 pub mod review;
 pub mod store;
 pub mod vault;
+pub mod watch;
 
 use thiserror::Error;
 

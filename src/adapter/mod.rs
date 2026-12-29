@@ -114,7 +114,7 @@ pub(crate) fn normalized(input: &SnapshotInput) -> Result<String> {
         .replace("\r\n", "\n"))
 }
 
-fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
+pub(crate) fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
     match harness {
         Harness::Dsh if dsh::is_topic(path) => Some(ResourceRole::DshTopic),
         Harness::Claude if path == Path::new(claude::TARGET) => Some(ResourceRole::ClaudeShared),

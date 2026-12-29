@@ -19,8 +19,16 @@ const SCHEMA: &str = include_str!("../migrations/001_core.sql");
 
 impl<'a, K: KeyProvider> Store<'a, K> {
     pub fn open(path: &Path, vault: &'a Vault<K>) -> Result<Self> {
+        Self::open_with_timeout(path, vault, Duration::from_secs(5))
+    }
+
+    pub(crate) fn open_with_timeout(
+        path: &Path,
+        vault: &'a Vault<K>,
+        timeout: Duration,
+    ) -> Result<Self> {
         let mut db = Connection::open(path)?;
-        db.busy_timeout(Duration::from_secs(5))?;
+        db.busy_timeout(timeout)?;
         let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(Error::DatabaseIncompatible);
@@ -62,6 +70,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             matches!(
                 d,
                 Decision::Resolve(_)
+                    | Decision::Ingress(_)
                     | Decision::Projection(_)
                     | Decision::Track(_)
                     | Decision::MergePlanned(_)
@@ -149,6 +158,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let receipt = Receipt { position, version };
         materialize::apply(&tx, &batch, &receipt, index_text.as_deref())?;
+        crate::collector::protect_sources(&tx, &batch.memory_id)?;
         tx.commit()?;
         Ok(receipt)
     }

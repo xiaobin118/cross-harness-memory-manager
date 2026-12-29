@@ -4,6 +4,7 @@ mod tracking;
 pub use crate::store::MemorySummary;
 use crate::{
     Error, Result, adapter,
+    collector::{Delivery, Sample},
     keys::{KeyProvider, SystemKeys},
     model::{Access, RegisteredRoot, SnapshotInput, SourceId},
     store::{Decision, DecisionBatch, Revision, Store},
@@ -22,7 +23,7 @@ pub fn open_vault(state: &Path) -> Result<Vault<SystemKeys>> {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ScanItem {
     pub source_id: SourceId,
     pub memory_id: String,
@@ -127,6 +128,63 @@ enum ObservedSnapshot {
     Unreadable,
 }
 
+// An echo or repeated observation still confirms the outbox sequence. It
+// must not move the binding baseline, reopen a conflict or issue a revision.
+fn unchanged<K: KeyProvider>(
+    store: &mut Store<'_, K>,
+    root: &RegisteredRoot,
+    item: ScanItem,
+    delivery: Option<&Delivery>,
+) -> Result<ScanItem> {
+    if let Some(d) = delivery {
+        let batch = DecisionBatch::new(&d.event_id, &item.memory_id, root.project(), d.decision())
+            .with_stream(&d.collector_id, d.seq);
+        store.commit_internal(Some(item.version), batch)?;
+    }
+    Ok(item)
+}
+
+pub(crate) fn receive<K: KeyProvider>(
+    store: &mut Store<'_, K>,
+    root: &RegisteredRoot,
+    id: SourceId,
+    sample: &Sample,
+    delivery: Option<&Delivery>,
+    echo: bool,
+) -> Result<ScanItem> {
+    let prior = binding(store, &id)?;
+    if echo {
+        let memory_id = prior.ok_or(Error::Missing)?.memory;
+        let version = store.head(&memory_id)?.ok_or(Error::Missing)?.version;
+        return unchanged(
+            store,
+            root,
+            ScanItem {
+                source_id: id,
+                memory_id,
+                version,
+                action: "unchanged".into(),
+            },
+            delivery,
+        );
+    }
+    let snapshot = match sample {
+        Sample::Present(body) => {
+            let input = store.vault.snapshot(body)?;
+            if input.source_id != id
+                || input.evidence.root_id != root.id()
+                || input.evidence.scope != Some(crate::model::project_scope(root.project()))
+            {
+                return Err(Error::ScopeMismatch);
+            }
+            ObservedSnapshot::Present(input)
+        }
+        Sample::Missing => ObservedSnapshot::Missing,
+        Sample::Unreadable => ObservedSnapshot::Unreadable,
+    };
+    observe(store, root, id, prior, snapshot, delivery)
+}
+
 /// Terminal states are compared by exact bytes first. Only a newly observed
 /// value needs a new blob. A central-only edit reuses the endpoint's last blob.
 fn observe<K: KeyProvider>(
@@ -135,6 +193,7 @@ fn observe<K: KeyProvider>(
     source_id: SourceId,
     prior: Option<Binding>,
     snapshot: ObservedSnapshot,
+    delivery: Option<&Delivery>,
 ) -> Result<ScanItem> {
     let memory_id = match &prior {
         None => new_id()?,
@@ -168,7 +227,7 @@ fn observe<K: KeyProvider>(
                 && !matches!(b.last_action.as_deref(), Some("missing" | "unreadable"))
                 && (b.last_head == expected || b.last_rejected)
             {
-                return Ok(item);
+                return unchanged(store, root, item, delivery);
             }
             let action = match (&prior, &head) {
                 (Some(b), _)
@@ -183,6 +242,15 @@ fn observe<K: KeyProvider>(
             };
             let body = if let Some(reference) = latest.filter(|_| identical) {
                 reference.clone()
+            } else if let Some(reference) = delivery.and_then(Delivery::body) {
+                if reference.indexable().is_some()
+                    && (latest.is_some_and(|r| r.indexable().is_none())
+                        || head.as_ref().is_some_and(|h| h.body.indexable().is_none()))
+                {
+                    store.vault.put_sensitive(input)?
+                } else {
+                    reference.clone()
+                }
             } else if latest.is_some_and(|r| r.indexable().is_none())
                 || head.as_ref().is_some_and(|h| h.body.indexable().is_none())
             {
@@ -201,10 +269,13 @@ fn observe<K: KeyProvider>(
                 action.as_str()
             })
     {
-        return Ok(item);
+        return unchanged(store, root, item, delivery);
     }
 
-    let event_id = new_id()?;
+    let event_id = match delivery {
+        Some(d) => d.event_id.clone(),
+        None => new_id()?,
+    };
     let mut observation = Observation {
         source_id,
         root_id: root.id().into(),
@@ -231,6 +302,10 @@ fn observe<K: KeyProvider>(
             .and(Decision::Track(observation))
         }
         _ => start(Decision::Track(observation)),
+    };
+    let batch = match delivery {
+        Some(d) => batch.and(d.decision()).with_stream(&d.collector_id, d.seq),
+        None => batch,
     };
     item.version = store.commit_internal(expected, batch)?.version;
     item.action = action.as_str().into();
@@ -298,7 +373,7 @@ pub fn scan<K: KeyProvider>(
                 Err(Error::InventoryOnly) => continue,
                 Err(e) => return Err(e),
             };
-            report.push(observe(store, root, id.clone(), prior, snapshot)?);
+            report.push(observe(store, root, id.clone(), prior, snapshot, None)?);
         }
         if !unseen.is_empty() {
             let present = adapter::present_sources(root)?;
@@ -317,6 +392,7 @@ pub fn scan<K: KeyProvider>(
                     id,
                     Some(prior),
                     ObservedSnapshot::Missing,
+                    None,
                 )?);
             }
         }
