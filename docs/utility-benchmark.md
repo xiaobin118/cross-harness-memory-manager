@@ -22,7 +22,7 @@ python -B -m unittest discover -v -s scripts/utility
 python -B scripts/utility/bench.py "$CHM_BENCH_BIN" --summary
 ```
 
-`CHM_BENCH_BIN` 只控制集成测试，省略时跳过该项。直接运行 [bench.py](../scripts/utility/bench.py) 必须传入本机 CHM 路径。默认向标准输出写 JSON，`--summary` 省略逐题记录。本次实测为 Windows、Python 3.12.7、scikit-learn 1.5.1、M9 开发版 CLI，二进制摘要和累计耗时见[实测 JSON](compatibility-m12.json)。Linux 命令供复现。
+`CHM_BENCH_BIN` 只控制集成测试，省略时跳过该项。直接运行 [bench.py](../scripts/utility/bench.py) 必须传入本机 CHM 路径。默认向标准输出写 JSON，`--summary` 省略逐题记录。Windows 与 Ubuntu WSL2 均运行了固定规则对照，见 [Windows 实测](compatibility-m12.json)及[集成记录](m9-m12-integration.md)。实际模型对照另行记录。
 
 ## 实验边界
 
@@ -74,3 +74,23 @@ python -B scripts/utility/bench.py $env:CHM_BENCH_BIN --predictions target/answe
 ```
 
 评分时重新构造合成快照，按包含提示内容的稳定 ID 校验试次。外部结果单独标为 `mode=external`，失败和超时均计入分母。求解器名称、成本和步骤由提交方记录，评分器不认证这些报告。集成测试用固定空配置走过该接口，未使用真实模型。
+
+## 可选的本地模型对照
+
+[本地运行器](../scripts/utility/local_model.py)直接调用 [llama.cpp 的离线服务和 JSON Schema 支持](https://github.com/ggml-org/llama.cpp/blob/b13802/tools/server/README.md)。自行提供受信任的 `llama-server` 和 GGUF 模型，程序不会下载依赖。它在独立临时目录启动仅监听 IPv4 回环地址的子进程，临时密钥在退出时清理。每行都是独立请求，关闭提示缓存，系统消息为同一份任务说明。用户消息只包含请求、可见笔记和索引。请只传入上一节生成的合成 prompts。
+
+```powershell
+python -B scripts/utility/local_model.py $server $model target/prompts.jsonl target/plain.jsonl
+python -B scripts/utility/local_model.py $server $model target/prompts.jsonl target/schema.jsonl --schema --slots 4
+python -B scripts/utility/bench.py $env:CHM_BENCH_BIN --predictions target/plain.jsonl --summary --output target/plain.json
+python -B scripts/utility/bench.py $env:CHM_BENCH_BIN --predictions target/schema.jsonl --summary --output target/schema.json
+```
+
+首次对照仅约束返回 JSON 对象，发现模型会附加请求字段。第二次对照为全部五组启用同一份配置格式约束，允许空对象，不给出各题的参考答案。两次均为 CPU 推理，4 线程，每请求上下文上限 2,048 token，温度 0、种子 42、最大输出 64 token。两次使用不同并发度，同机有编译和测试负载，不比较墙钟延迟。`invalid_configs` 单列被构建程序拒绝的配置。`failures` 包含未正常结束、截断或没有返回对象的推理。输出格式不合格也不能视作正确留空。超时未取得用量时 token 数记 0，成本只计外部调用费用，不含本机算力。
+
+Windows 实验使用 [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67) 和 [llama.cpp b13802](https://github.com/ggml-org/llama.cpp/releases/tag/b13802)。下载后已核验 SHA-256，未将模型或运行时打包进仓库。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `qwen2.5-0.5b-instruct-q4_k_m.gguf` | `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db` |
+| `llama-b13802-bin-win-cpu-x64.zip` | `55e3a2d2c357e6b5d44a55c1490e60f8792fc4b31145e370f10ee487d3410a41` |

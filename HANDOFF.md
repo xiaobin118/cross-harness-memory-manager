@@ -1,8 +1,13 @@
-# 开发交接 · M8 可恢复发送端
+# 开发交接 · M9–M12 版本、反馈和任务收益
 
 ## 当前基线
 
-`main` 已快进到 `f2e449f`，包含 M5 至 M7。M8 开发分支为 `dev/durable-feedback`。先升级接收方 CLI，再接入[可恢复发送端](docs/durable-feedback.md)。M8 沿用中央库 v6，发送方有独立的加密状态。
+本轮从 M8 的 `96aa302` 创建 `dev/m9-m12`，开发时 `main` 为 M7 的 `f2e449f`。M10 将中央库升级到 **v7**。请先阅读[停机、备份、升级与恢复对账](docs/feedback-termination.md)。历史章节中的旧库版本仅代表当时的验收。
+
+1. [M9 采集与版本约束](docs/capture-policy.md)保留交互式取最新版的方式。自动化交接可在整批导出前核对每项版本、绑定及采集状态。独立项目可在一个根离线时继续推进。
+2. [M10 终止协议](docs/feedback-termination.md)要求管理方核准原待发帧摘要。明确区分已接收、已终止和应重试。先用双方游标核对备份时间差。
+3. [M11 派生来源](docs/derived-feedback.md)在已批准的合并结果发布并完成重扫后重新检查父版本及目标授权。签名只能证明报告来源。相应父条目不会继承子条目的会话次数。
+4. [M12 效果评测](docs/utility-benchmark.md)在合成快照上运行五组配对任务。保留 FTS5 默认行为，字符 TF-IDF 只用于评测。详见[集成结果](docs/m9-m12-integration.md)。
 
 主分支已集成[任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)、[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)、[M3 隔离验收](docs/harness-compatibility.md)与 [M4 加载诊断和集成评审](docs/load-status.md)。首次运行请读[初始化指南](INITIALIZE.md)。事件、冲突、回写和离线恢复见[批准设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)第 19–26 节。
 

@@ -39,7 +39,7 @@ git pull --ff-only
 git status --short --branch
 ```
 
-要验收 [M8 可恢复发送端](docs/durable-feedback.md)，在干净工作区切换到 `dev/durable-feedback`。使用全新测试状态目录。打开已有中央库会升级到 schema v6，升级前请停止旧进程并备份整个状态目录。
+要验收 M9–M12，在干净工作区切换到 `dev/m9-m12`。请使用全新测试状态目录。首次正常打开已有中央库将自动升级到 **schema v7**。先停止所有旧进程，备份中央状态和独立发送端并核对密钥可恢复，再升级接收端和发送模块。详见[升级与对账](docs/feedback-termination.md)。
 
 在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
 
@@ -49,20 +49,24 @@ cargo +stable test --locked --test search_scoped --test diagnose --test context 
 cargo +stable run --locked -- memory context --help
 ```
 
-在 M8 分支额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
+在 M9–M12 分支额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
 
 ```sh
 cargo +stable test --locked --test evidence --test evidence_schema --test agents --test evidence_wire --test evidence_capacity
+cargo +stable test --locked --test capture_policy --test collector_edges --test recovery_cli
 cargo +stable run --locked -- memory evidence --help
 cargo +stable run --locked -- memory agent --help
 cargo +stable build --locked --release
 node --test scripts/compat/common.test.mjs scripts/compat/signed-feedback.test.mjs integrations/node/feedback-sender.test.mjs
 node scripts/compat/sender-recovery.mjs target/release/chm
 node scripts/compat/sender-capacity.mjs target/release/chm
+node scripts/compat/sender-reconcile.mjs target/release/chm
 node scripts/compat/feedback-soak.mjs target/release/chm --seconds 300 --rounds 2048
 node scripts/compat/agent-streams.mjs target/release/chm
 node scripts/compat/agent-recovery.mjs target/release/chm --seconds 120 --rounds 1024
 node scripts/compat/feedback-bench.mjs target/release/chm
 ```
+
+可选的 [M12 评测](docs/utility-benchmark.md)使用 Python 3.12 和独立环境中的 scikit-learn。常规 CLI 不需要安装 Python、模型或额外索引服务。
 
 手动验证时按 [README](README.md) 显式提供临时状态目录和根目录。交接时分别记录 fixture、上游文件兼容和真实会话加载的证据。

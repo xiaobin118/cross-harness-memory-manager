@@ -7,11 +7,11 @@
   "platform": "Windows",
   "python": "3.12.7",
   "sklearn": "1.5.1",
-  "chm_sha256": "00328d8190d558096f898397217d8c9e56245c3935d50d9a63e43e52b5a42e81",
+  "chm_sha256": "9d2ea096ce9371f0826f5d774908099970da2409afeac2dd9f53c8d843f2c0a8",
   "strict_context": true,
   "top_k": 2,
   "threshold": 0.4,
-  "index_ms": 400.131,
+  "index_ms": 253.522,
   "arms": {
     "off": {
       "tasks": 16,
@@ -20,6 +20,7 @@
       "regressed": 0,
       "net_pp": 0.0,
       "failures": 0,
+      "invalid_configs": 0,
       "timeouts": 0,
       "answerable": 9,
       "no_answer": 7,
@@ -35,8 +36,8 @@
       "tokens": null,
       "cost_usd": 0,
       "retrieval_ms": 0.064,
-      "solver_ms": 0.065,
-      "judge_ms": 6736.712
+      "solver_ms": 0.093,
+      "judge_ms": 3359.477
     },
     "oracle": {
       "tasks": 16,
@@ -45,6 +46,7 @@
       "regressed": 0,
       "net_pp": 43.75,
       "failures": 0,
+      "invalid_configs": 0,
       "timeouts": 0,
       "answerable": 9,
       "no_answer": 7,
@@ -59,9 +61,9 @@
       "steps": 16,
       "tokens": null,
       "cost_usd": 0,
-      "retrieval_ms": 3514.249,
-      "solver_ms": 0.747,
-      "judge_ms": 4055.236
+      "retrieval_ms": 1868.155,
+      "solver_ms": 0.744,
+      "judge_ms": 3660.123
     },
     "literal": {
       "tasks": 16,
@@ -70,6 +72,7 @@
       "regressed": 1,
       "net_pp": 12.5,
       "failures": 0,
+      "invalid_configs": 0,
       "timeouts": 0,
       "answerable": 9,
       "no_answer": 7,
@@ -84,9 +87,9 @@
       "steps": 16,
       "tokens": null,
       "cost_usd": 0,
-      "retrieval_ms": 5402.746,
-      "solver_ms": 0.3,
-      "judge_ms": 4294.196
+      "retrieval_ms": 3235.918,
+      "solver_ms": 0.392,
+      "judge_ms": 3459.001
     },
     "unrelated": {
       "tasks": 16,
@@ -95,6 +98,7 @@
       "regressed": 8,
       "net_pp": -50.0,
       "failures": 0,
+      "invalid_configs": 0,
       "timeouts": 0,
       "answerable": 9,
       "no_answer": 7,
@@ -109,9 +113,9 @@
       "steps": 16,
       "tokens": null,
       "cost_usd": 0,
-      "retrieval_ms": 6091.771,
-      "solver_ms": 1.507,
-      "judge_ms": 4192.349
+      "retrieval_ms": 3200.96,
+      "solver_ms": 1.457,
+      "judge_ms": 3297.314
     },
     "hybrid": {
       "tasks": 16,
@@ -120,6 +124,7 @@
       "regressed": 2,
       "net_pp": 18.75,
       "failures": 0,
+      "invalid_configs": 0,
       "timeouts": 0,
       "answerable": 9,
       "no_answer": 7,
@@ -134,9 +139,101 @@
       "steps": 16,
       "tokens": null,
       "cost_usd": 0,
-      "retrieval_ms": 6728.207,
-      "solver_ms": 0.515,
-      "judge_ms": 3710.685
+      "retrieval_ms": 4041.644,
+      "solver_ms": 0.719,
+      "judge_ms": 3026.857
+    }
+  },
+  "outcomes_by_task": {
+    "off": {
+      "build-v2": "fail",
+      "chinese": "fail",
+      "punct": "fail",
+      "typo": "fail",
+      "order": "fail",
+      "synonym": "fail",
+      "index": "fail",
+      "budget": "fail",
+      "expired": "pass",
+      "near-miss": "pass",
+      "punct-miss": "pass",
+      "empty": "pass",
+      "other": "pass",
+      "prior": "pass",
+      "sealed": "pass",
+      "conflict": "pass"
+    },
+    "oracle": {
+      "build-v2": "pass",
+      "chinese": "pass",
+      "punct": "pass",
+      "typo": "pass",
+      "order": "pass",
+      "synonym": "pass",
+      "index": "fail",
+      "budget": "pass",
+      "expired": "pass",
+      "near-miss": "pass",
+      "punct-miss": "pass",
+      "empty": "pass",
+      "other": "pass",
+      "prior": "pass",
+      "sealed": "pass",
+      "conflict": "pass"
+    },
+    "literal": {
+      "build-v2": "pass",
+      "chinese": "pass",
+      "punct": "pass",
+      "typo": "fail",
+      "order": "fail",
+      "synonym": "fail",
+      "index": "fail",
+      "budget": "fail",
+      "expired": "fail",
+      "near-miss": "pass",
+      "punct-miss": "pass",
+      "empty": "pass",
+      "other": "pass",
+      "prior": "pass",
+      "sealed": "pass",
+      "conflict": "pass"
+    },
+    "unrelated": {
+      "build-v2": "fail",
+      "chinese": "fail",
+      "punct": "fail",
+      "typo": "fail",
+      "order": "fail",
+      "synonym": "fail",
+      "index": "fail",
+      "budget": "fail",
+      "expired": "fail",
+      "near-miss": "fail",
+      "punct-miss": "fail",
+      "empty": "fail",
+      "other": "fail",
+      "prior": "fail",
+      "sealed": "fail",
+      "conflict": "fail"
+    },
+    "hybrid": {
+      "build-v2": "pass",
+      "chinese": "pass",
+      "punct": "pass",
+      "typo": "pass",
+      "order": "pass",
+      "synonym": "fail",
+      "index": "fail",
+      "budget": "fail",
+      "expired": "fail",
+      "near-miss": "fail",
+      "punct-miss": "pass",
+      "empty": "pass",
+      "other": "pass",
+      "prior": "pass",
+      "sealed": "pass",
+      "conflict": "pass"
     }
   }
 }

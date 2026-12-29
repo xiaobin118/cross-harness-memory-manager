@@ -12,7 +12,16 @@
 
 **M8 增加了可恢复的本地发送端。** [Node.js 模块](docs/durable-feedback.md)在独立目录加密保存待确认报告，重启后原样重发。接收方可执行 `memory evidence capacity --project demo` 查看[项目剩余额度](docs/evidence-capacity.md)。参见[发送进程中断恢复](docs/sender-recovery.md)与[五分钟资源采样](docs/feedback-soak.md)。
 
-首次打开中央库会自动升级到 schema v6。升级前请停止所有旧进程并备份整个状态目录。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
+**M9–M12 的入口**
+
+| 目标 | 命令或说明 |
+| --- | --- |
+| 把审阅过的版本交给另一个 Agent | [按版本和绑定导出](docs/capture-policy.md)，通过 `memory root status` 诊断采集状态 |
+| 恢复过期的待发报告 | [管理方显式终止与备份对账](docs/feedback-termination.md)，按原签名帧和审批摘要处置 |
+| 追踪合并后的使用 | [派生记忆来源与授权](docs/derived-feedback.md)，只给实际观测到的端点记账 |
+| 衡量记忆是否提高任务成功率 | [可复现的五组对照](docs/utility-benchmark.md)，混合检索仍限实验使用 |
+
+**升级提示**　首次正常打开中央库会自动升级到 schema v7。请先停止所有旧进程、备份整个状态目录和独立发送端、确认密钥可恢复。先升级接收端，再升级发送模块。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
 
 ## 从哪里开始
 
@@ -31,6 +40,7 @@
 ```sh
 chm --state-dir STATE --json memory root add --harness dsh --project demo --path ROOT
 chm --state-dir STATE --json memory root list
+chm --state-dir STATE --json memory root status --project demo
 chm --state-dir STATE --json memory scan --project demo
 chm --state-dir STATE --json memory list --project demo
 chm --state-dir STATE --json memory show MEM
@@ -54,6 +64,7 @@ chm --state-dir STATE --json memory load-status --project demo
 chm --state-dir STATE --json memory evidence list --project demo
 chm --state-dir STATE memory context --project demo --ids MEM --format md
 chm --state-dir STATE --json memory context --project demo --ids MEM --max-items 5 --max-bytes 16384
+chm --state-dir STATE --json memory context --project demo --ids MEM --expect-version VERSION --require-clean
 ```
 
 含汉字的查询在 FTS5 短语结果之后补充连续字面命中，包含标点时要求完整字面匹配。纯英文仍按词和短语匹配。对长中文正文，补充扫描会增加开销，见[检索对照](docs/retrieval-baseline.md)。
