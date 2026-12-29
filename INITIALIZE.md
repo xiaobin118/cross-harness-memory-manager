@@ -39,7 +39,7 @@ git pull --ff-only
 git status --short --branch
 ```
 
-要验收 [M7 签名反馈与恢复](docs/feedback-reliability.md)，在干净工作区切换到 `dev/feedback-reliability`。使用全新测试状态目录。打开已有中央库会升级到 schema v6，升级前请停止旧进程并备份整个状态目录。
+要验收 [M8 可恢复发送端](docs/durable-feedback.md)，在干净工作区切换到 `dev/durable-feedback`。使用全新测试状态目录。打开已有中央库会升级到 schema v6，升级前请停止旧进程并备份整个状态目录。
 
 在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
 
@@ -49,14 +49,17 @@ cargo +stable test --locked --test search_scoped --test diagnose --test context 
 cargo +stable run --locked -- memory context --help
 ```
 
-在 M7 分支额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
+在 M8 分支额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
 
 ```sh
-cargo +stable test --locked --test evidence --test evidence_schema --test agents --test evidence_wire
+cargo +stable test --locked --test evidence --test evidence_schema --test agents --test evidence_wire --test evidence_capacity
 cargo +stable run --locked -- memory evidence --help
 cargo +stable run --locked -- memory agent --help
 cargo +stable build --locked --release
-node --test scripts/compat/common.test.mjs scripts/compat/signed-feedback.test.mjs
+node --test scripts/compat/common.test.mjs scripts/compat/signed-feedback.test.mjs integrations/node/feedback-sender.test.mjs
+node scripts/compat/sender-recovery.mjs target/release/chm
+node scripts/compat/sender-capacity.mjs target/release/chm
+node scripts/compat/feedback-soak.mjs target/release/chm --seconds 300 --rounds 2048
 node scripts/compat/agent-streams.mjs target/release/chm
 node scripts/compat/agent-recovery.mjs target/release/chm --seconds 120 --rounds 1024
 node scripts/compat/feedback-bench.mjs target/release/chm

@@ -10,6 +10,8 @@
 
 **M7 验证了回执丢失后的重试。** 发送方保留最后一份原始签名报告，收到回执后再推进序号。参见[中断恢复与并发测试](docs/agent-recovery.md)、[Claude Code 与 Codex 的接入范围](docs/signed-hosts.md)和[集成评审与性能实测](docs/feedback-reliability.md)。
 
+**M8 增加了可恢复的本地发送端。** [Node.js 模块](docs/durable-feedback.md)在独立目录加密保存待确认报告，重启后原样重发。接收方可执行 `memory evidence capacity --project demo` 查看[项目剩余额度](docs/evidence-capacity.md)。参见[发送进程中断恢复](docs/sender-recovery.md)与[五分钟资源采样](docs/feedback-soak.md)。
+
 首次打开中央库会自动升级到 schema v6。升级前请停止所有旧进程并备份整个状态目录。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
 
 ## 从哪里开始

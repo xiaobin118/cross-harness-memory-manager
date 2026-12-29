@@ -1,0 +1,928 @@
+{
+  "baseline": "f2e449f",
+  "central_schema": 6,
+  "chm_profile": "release",
+  "node": "24.15.0",
+  "windows": {
+    "platform": "Windows x64",
+    "rust": "1.95.0",
+    "regular_tests": 205,
+    "credential_test": "Windows Credential Manager passed",
+    "node_tests": 15,
+    "dsh": {
+      "harness": "dsh",
+      "version": "0.1.0-rc.8",
+      "commit": "a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b",
+      "node": "v24.15.0",
+      "profile": "headless",
+      "disabled": {
+        "indexLoaded": false,
+        "topicLoaded": false,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "relevant": {
+        "indexLoaded": true,
+        "topicLoaded": true,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "read": {
+        "indexLoaded": true,
+        "topicLoaded": false,
+        "toolRead": true,
+        "requests": 2,
+        "filesUnchanged": true
+      },
+      "feedback": {
+        "sessions": 2,
+        "observations": 2,
+        "retryDeduplicated": true,
+        "revisionInvalidated": true,
+        "authentication": {
+          "agents": 2,
+          "invalidSignatureRejected": true,
+          "streamContinued": true,
+          "revocationIsolated": true
+        }
+      },
+      "loadStatusVerified": true,
+      "passed": true
+    },
+    "sender_recovery": {
+      "forcedStops": 2,
+      "beforeSubmitSequence": 0,
+      "beforeAckSequence": 1,
+      "identicalReplay": true,
+      "replayInserted": 0,
+      "finalSequence": 2,
+      "authenticatedSessions": 2,
+      "plaintextMarkersFound": false,
+      "upgrade": {
+        "legacyInserted": 1,
+        "legacyAckRejected": true,
+        "pendingAfterReopen": 1,
+        "identicalReplay": true,
+        "replayInserted": 0,
+        "authenticatedSessions": 1
+      },
+      "passed": true
+    },
+    "capacity_recovery": {
+      "refusal": "evidence-full",
+      "pendingAfterReopen": 2,
+      "slotReleased": 1,
+      "retriedInserted": 1,
+      "finalSequence": 2,
+      "capacity": {
+        "active": 4096,
+        "expired": 0,
+        "limit": 4096,
+        "oldest_expires_at": 1801170489,
+        "remaining": 0
+      },
+      "passed": true
+    },
+    "streams": {
+      "agents": 2,
+      "streamLines": 1024,
+      "inserted": 512,
+      "duplicateLines": 512,
+      "restartRetries": 2,
+      "activeAfterRevocation": 256,
+      "passed": true
+    },
+    "soak": {
+      "m7": {
+        "platform": "win32",
+        "seconds": 300,
+        "elapsedMs": 300674,
+        "roundsPerAgent": 2048,
+        "inserted": 4096,
+        "retries": 4096,
+        "maxPending": 2,
+        "pending": 0,
+        "linesPerSecond": 27.25,
+        "metric": "WorkingSet64",
+        "samples": [
+          {
+            "round": 1,
+            "ms": 485,
+            "workerBytes": [
+              8196096,
+              8187904
+            ],
+            "dbBytes": 192512,
+            "walBytes": 41232
+          },
+          {
+            "round": 128,
+            "ms": 19065,
+            "workerBytes": [
+              8372224,
+              8368128
+            ],
+            "dbBytes": 315392,
+            "walBytes": 4124152
+          },
+          {
+            "round": 256,
+            "ms": 37848,
+            "workerBytes": [
+              8409088,
+              8359936
+            ],
+            "dbBytes": 548864,
+            "walBytes": 4136512
+          },
+          {
+            "round": 384,
+            "ms": 57447,
+            "workerBytes": [
+              8511488,
+              8400896
+            ],
+            "dbBytes": 774144,
+            "walBytes": 4136512
+          },
+          {
+            "round": 512,
+            "ms": 75615,
+            "workerBytes": [
+              8769536,
+              8536064
+            ],
+            "dbBytes": 995328,
+            "walBytes": 4140632
+          },
+          {
+            "round": 640,
+            "ms": 94282,
+            "workerBytes": [
+              8830976,
+              8740864
+            ],
+            "dbBytes": 1208320,
+            "walBytes": 4140632
+          },
+          {
+            "round": 768,
+            "ms": 113053,
+            "workerBytes": [
+              8830976,
+              8892416
+            ],
+            "dbBytes": 1433600,
+            "walBytes": 4140632
+          },
+          {
+            "round": 896,
+            "ms": 132135,
+            "workerBytes": [
+              8871936,
+              8916992
+            ],
+            "dbBytes": 1658880,
+            "walBytes": 4140632
+          },
+          {
+            "round": 1024,
+            "ms": 151106,
+            "workerBytes": [
+              8663040,
+              9027584
+            ],
+            "dbBytes": 1863680,
+            "walBytes": 4140632
+          },
+          {
+            "round": 1152,
+            "ms": 170132,
+            "workerBytes": [
+              8949760,
+              9039872
+            ],
+            "dbBytes": 2105344,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1280,
+            "ms": 187956,
+            "workerBytes": [
+              8904704,
+              8695808
+            ],
+            "dbBytes": 2215936,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1408,
+            "ms": 206719,
+            "workerBytes": [
+              9039872,
+              9093120
+            ],
+            "dbBytes": 2449408,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1536,
+            "ms": 225717,
+            "workerBytes": [
+              9052160,
+              9056256
+            ],
+            "dbBytes": 2682880,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1664,
+            "ms": 244436,
+            "workerBytes": [
+              9252864,
+              9179136
+            ],
+            "dbBytes": 2904064,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1792,
+            "ms": 265825,
+            "workerBytes": [
+              8966144,
+              9101312
+            ],
+            "dbBytes": 3121152,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1920,
+            "ms": 282066,
+            "workerBytes": [
+              9068544,
+              9224192
+            ],
+            "dbBytes": 3350528,
+            "walBytes": 4157112
+          },
+          {
+            "round": 2048,
+            "ms": 300674,
+            "workerBytes": [
+              9273344,
+              9531392
+            ],
+            "dbBytes": 3584000,
+            "walBytes": 4157112
+          }
+        ],
+        "afterClose": {
+          "dbBytes": 3629056,
+          "walBytes": 0
+        },
+        "sequences": [
+          2048,
+          2048
+        ],
+        "authenticatedSessions": 4096,
+        "passed": true
+      },
+      "m8": {
+        "platform": "win32",
+        "seconds": 300,
+        "elapsedMs": 300598,
+        "roundsPerAgent": 2048,
+        "inserted": 4096,
+        "retries": 4096,
+        "maxPending": 2,
+        "pending": 0,
+        "linesPerSecond": 27.25,
+        "metric": "WorkingSet64",
+        "samples": [
+          {
+            "round": 1,
+            "ms": 650,
+            "workerBytes": [
+              8232960,
+              8204288
+            ],
+            "dbBytes": 192512,
+            "walBytes": 41232
+          },
+          {
+            "round": 128,
+            "ms": 19535,
+            "workerBytes": [
+              8359936,
+              8540160
+            ],
+            "dbBytes": 315392,
+            "walBytes": 4148872
+          },
+          {
+            "round": 256,
+            "ms": 43096,
+            "workerBytes": [
+              8708096,
+              8531968
+            ],
+            "dbBytes": 548864,
+            "walBytes": 4148872
+          },
+          {
+            "round": 384,
+            "ms": 63059,
+            "workerBytes": [
+              8540160,
+              8699904
+            ],
+            "dbBytes": 770048,
+            "walBytes": 4148872
+          },
+          {
+            "round": 512,
+            "ms": 76278,
+            "workerBytes": [
+              8687616,
+              8757248
+            ],
+            "dbBytes": 991232,
+            "walBytes": 4161232
+          },
+          {
+            "round": 640,
+            "ms": 95412,
+            "workerBytes": [
+              8568832,
+              8765440
+            ],
+            "dbBytes": 1216512,
+            "walBytes": 4161232
+          },
+          {
+            "round": 768,
+            "ms": 113627,
+            "workerBytes": [
+              8724480,
+              8855552
+            ],
+            "dbBytes": 1445888,
+            "walBytes": 4161232
+          },
+          {
+            "round": 896,
+            "ms": 142519,
+            "workerBytes": [
+              8798208,
+              8855552
+            ],
+            "dbBytes": 1679360,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1024,
+            "ms": 154476,
+            "workerBytes": [
+              8855552,
+              8896512
+            ],
+            "dbBytes": 1896448,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1152,
+            "ms": 169305,
+            "workerBytes": [
+              8859648,
+              8847360
+            ],
+            "dbBytes": 1998848,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1280,
+            "ms": 187953,
+            "workerBytes": [
+              8962048,
+              9015296
+            ],
+            "dbBytes": 2248704,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1408,
+            "ms": 206705,
+            "workerBytes": [
+              8949760,
+              8925184
+            ],
+            "dbBytes": 2465792,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1536,
+            "ms": 226042,
+            "workerBytes": [
+              8798208,
+              9052160
+            ],
+            "dbBytes": 2703360,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1664,
+            "ms": 244147,
+            "workerBytes": [
+              8835072,
+              9056256
+            ],
+            "dbBytes": 2932736,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1792,
+            "ms": 263220,
+            "workerBytes": [
+              8925184,
+              9158656
+            ],
+            "dbBytes": 3133440,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1920,
+            "ms": 281828,
+            "workerBytes": [
+              9084928,
+              9117696
+            ],
+            "dbBytes": 3350528,
+            "walBytes": 4161232
+          },
+          {
+            "round": 2048,
+            "ms": 300598,
+            "workerBytes": [
+              9547776,
+              9121792
+            ],
+            "dbBytes": 3579904,
+            "walBytes": 4161232
+          }
+        ],
+        "afterClose": {
+          "dbBytes": 3608576,
+          "walBytes": 0
+        },
+        "sequences": [
+          2048,
+          2048
+        ],
+        "authenticatedSessions": 4096,
+        "passed": true
+      }
+    }
+  },
+  "linux": {
+    "platform": "Ubuntu 24.04.2 x86_64 (WSL2)",
+    "rust": "1.101.0",
+    "regular_tests": 204,
+    "credential_test": "GNOME Keyring 46.1 private D-Bus passed",
+    "node_tests": 15,
+    "sender_recovery": {
+      "forcedStops": 2,
+      "beforeSubmitSequence": 0,
+      "beforeAckSequence": 1,
+      "identicalReplay": true,
+      "replayInserted": 0,
+      "finalSequence": 2,
+      "authenticatedSessions": 2,
+      "plaintextMarkersFound": false,
+      "upgrade": {
+        "legacyInserted": 1,
+        "legacyAckRejected": true,
+        "pendingAfterReopen": 1,
+        "identicalReplay": true,
+        "replayInserted": 0,
+        "authenticatedSessions": 1
+      },
+      "passed": true
+    },
+    "capacity_recovery": {
+      "refusal": "evidence-full",
+      "pendingAfterReopen": 2,
+      "slotReleased": 1,
+      "retriedInserted": 1,
+      "finalSequence": 2,
+      "capacity": {
+        "active": 4096,
+        "expired": 0,
+        "limit": 4096,
+        "oldest_expires_at": 1801170555,
+        "remaining": 0
+      },
+      "passed": true
+    },
+    "streams": {
+      "agents": 2,
+      "streamLines": 1024,
+      "inserted": 512,
+      "duplicateLines": 512,
+      "restartRetries": 2,
+      "activeAfterRevocation": 256,
+      "passed": true
+    },
+    "soak": {
+      "m7": {
+        "platform": "linux",
+        "seconds": 300,
+        "elapsedMs": 300012,
+        "roundsPerAgent": 2048,
+        "inserted": 4096,
+        "retries": 4096,
+        "maxPending": 2,
+        "pending": 0,
+        "linesPerSecond": 27.31,
+        "metric": "VmRSS",
+        "samples": [
+          {
+            "round": 1,
+            "ms": 123,
+            "workerBytes": [
+              7286784,
+              7315456
+            ],
+            "dbBytes": 192512,
+            "walBytes": 41232
+          },
+          {
+            "round": 128,
+            "ms": 18630,
+            "workerBytes": [
+              7290880,
+              7319552
+            ],
+            "dbBytes": 319488,
+            "walBytes": 4136512
+          },
+          {
+            "round": 256,
+            "ms": 37471,
+            "workerBytes": [
+              7372800,
+              7401472
+            ],
+            "dbBytes": 548864,
+            "walBytes": 4140632
+          },
+          {
+            "round": 384,
+            "ms": 56139,
+            "workerBytes": [
+              7389184,
+              7401472
+            ],
+            "dbBytes": 774144,
+            "walBytes": 4144752
+          },
+          {
+            "round": 512,
+            "ms": 74899,
+            "workerBytes": [
+              7385088,
+              7434240
+            ],
+            "dbBytes": 987136,
+            "walBytes": 4144752
+          },
+          {
+            "round": 640,
+            "ms": 93671,
+            "workerBytes": [
+              7307264,
+              7442432
+            ],
+            "dbBytes": 1216512,
+            "walBytes": 4148872
+          },
+          {
+            "round": 768,
+            "ms": 112834,
+            "workerBytes": [
+              7467008,
+              7401472
+            ],
+            "dbBytes": 1454080,
+            "walBytes": 4148872
+          },
+          {
+            "round": 896,
+            "ms": 131190,
+            "workerBytes": [
+              7483392,
+              7401472
+            ],
+            "dbBytes": 1679360,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1024,
+            "ms": 149937,
+            "workerBytes": [
+              7520256,
+              7413760
+            ],
+            "dbBytes": 1789952,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1152,
+            "ms": 170269,
+            "workerBytes": [
+              7401472,
+              7569408
+            ],
+            "dbBytes": 2019328,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1280,
+            "ms": 204275,
+            "workerBytes": [
+              7434240,
+              7589888
+            ],
+            "dbBytes": 2252800,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1408,
+            "ms": 206910,
+            "workerBytes": [
+              7458816,
+              7610368
+            ],
+            "dbBytes": 2469888,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1536,
+            "ms": 225294,
+            "workerBytes": [
+              7487488,
+              7651328
+            ],
+            "dbBytes": 2691072,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1664,
+            "ms": 243735,
+            "workerBytes": [
+              7639040,
+              7544832
+            ],
+            "dbBytes": 2928640,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1792,
+            "ms": 262508,
+            "workerBytes": [
+              7684096,
+              7557120
+            ],
+            "dbBytes": 3162112,
+            "walBytes": 4161232
+          },
+          {
+            "round": 1920,
+            "ms": 281472,
+            "workerBytes": [
+              7696384,
+              7585792
+            ],
+            "dbBytes": 3366912,
+            "walBytes": 4161232
+          },
+          {
+            "round": 2048,
+            "ms": 300012,
+            "workerBytes": [
+              7712768,
+              7618560
+            ],
+            "dbBytes": 3596288,
+            "walBytes": 4169472
+          }
+        ],
+        "afterClose": {
+          "dbBytes": 3624960,
+          "walBytes": 0
+        },
+        "sequences": [
+          2048,
+          2048
+        ],
+        "authenticatedSessions": 4096,
+        "passed": true
+      },
+      "m8": {
+        "platform": "linux",
+        "seconds": 300,
+        "elapsedMs": 300015,
+        "roundsPerAgent": 2048,
+        "inserted": 4096,
+        "retries": 4096,
+        "maxPending": 2,
+        "pending": 0,
+        "linesPerSecond": 27.31,
+        "metric": "VmRSS",
+        "samples": [
+          {
+            "round": 1,
+            "ms": 323,
+            "workerBytes": [
+              7225344,
+              7073792
+            ],
+            "dbBytes": 192512,
+            "walBytes": 41232
+          },
+          {
+            "round": 128,
+            "ms": 18663,
+            "workerBytes": [
+              7233536,
+              7081984
+            ],
+            "dbBytes": 319488,
+            "walBytes": 4148872
+          },
+          {
+            "round": 256,
+            "ms": 37398,
+            "workerBytes": [
+              7311360,
+              7151616
+            ],
+            "dbBytes": 552960,
+            "walBytes": 4152992
+          },
+          {
+            "round": 384,
+            "ms": 56725,
+            "workerBytes": [
+              7294976,
+              7151616
+            ],
+            "dbBytes": 786432,
+            "walBytes": 4152992
+          },
+          {
+            "round": 512,
+            "ms": 92139,
+            "workerBytes": [
+              7233536,
+              7180288
+            ],
+            "dbBytes": 1007616,
+            "walBytes": 4152992
+          },
+          {
+            "round": 640,
+            "ms": 95244,
+            "workerBytes": [
+              7368704,
+              7151616
+            ],
+            "dbBytes": 1236992,
+            "walBytes": 4152992
+          },
+          {
+            "round": 768,
+            "ms": 112888,
+            "workerBytes": [
+              7323648,
+              7151616
+            ],
+            "dbBytes": 1470464,
+            "walBytes": 4152992
+          },
+          {
+            "round": 896,
+            "ms": 131182,
+            "workerBytes": [
+              7274496,
+              7258112
+            ],
+            "dbBytes": 1576960,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1024,
+            "ms": 149948,
+            "workerBytes": [
+              7430144,
+              7151616
+            ],
+            "dbBytes": 1810432,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1152,
+            "ms": 169702,
+            "workerBytes": [
+              7467008,
+              7180288
+            ],
+            "dbBytes": 2052096,
+            "walBytes": 4152992
+          },
+          {
+            "round": 1280,
+            "ms": 187468,
+            "workerBytes": [
+              7356416,
+              7352320
+            ],
+            "dbBytes": 2293760,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1408,
+            "ms": 206220,
+            "workerBytes": [
+              7512064,
+              7237632
+            ],
+            "dbBytes": 2527232,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1536,
+            "ms": 224979,
+            "workerBytes": [
+              7548928,
+              7270400
+            ],
+            "dbBytes": 2752512,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1664,
+            "ms": 243729,
+            "workerBytes": [
+              7581696,
+              7282688
+            ],
+            "dbBytes": 2981888,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1792,
+            "ms": 262492,
+            "workerBytes": [
+              7467008,
+              7442432
+            ],
+            "dbBytes": 3092480,
+            "walBytes": 4157112
+          },
+          {
+            "round": 1920,
+            "ms": 281249,
+            "workerBytes": [
+              7491584,
+              7471104
+            ],
+            "dbBytes": 3313664,
+            "walBytes": 4157112
+          },
+          {
+            "round": 2048,
+            "ms": 300015,
+            "workerBytes": [
+              7634944,
+              7364608
+            ],
+            "dbBytes": 3551232,
+            "walBytes": 4157112
+          }
+        ],
+        "afterClose": {
+          "dbBytes": 3661824,
+          "walBytes": 0
+        },
+        "sequences": [
+          2048,
+          2048
+        ],
+        "authenticatedSessions": 4096,
+        "passed": true
+      }
+    }
+  }
+}

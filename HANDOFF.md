@@ -1,6 +1,8 @@
-# 开发交接 · M7 签名反馈与恢复
+# 开发交接 · M8 可恢复发送端
 
 ## 当前基线
+
+`main` 已快进到 `f2e449f`，包含 M5 至 M7。M8 开发分支为 `dev/durable-feedback`。先升级接收方 CLI，再接入[可恢复发送端](docs/durable-feedback.md)。M8 沿用中央库 v6，发送方有独立的加密状态。
 
 主分支已集成[任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)、[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)、[M3 隔离验收](docs/harness-compatibility.md)与 [M4 加载诊断和集成评审](docs/load-status.md)。首次运行请读[初始化指南](INITIALIZE.md)。事件、冲突、回写和离线恢复见[批准设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)第 19–26 节。
 
@@ -72,4 +74,14 @@ M4 常规测试在 Windows x64、Rust 1.95.0 上通过 180 项，Ubuntu 24.04.2�
 
 Windows 通过 202 项、Ubuntu 24.04.2（WSL2）通过 201 项常规 Rust 测试。两端各另跑 1 项真实系统凭据测试和 7 项 Node 测试。见[实测记录](docs/compatibility-m7.json)、[两分钟并发和中断验收](docs/agent-recovery.md)、[Claude Code 与 Codex 签名探针](docs/signed-hosts.md)。DSH 的正文加载与工具读取分别验证。Codex 仍只读，摘要观测不能作为手册加载证据。
 
-本轮覆盖回执丢失、单次提交断管和半帧退出。两端均用历史 CLI 演练了 v4、v5 升级至 v6，退回完整备份后旧版仍能继续采集。没有安装常驻进程或个人钩子。后续补充报告方自身突然退出后的待发送帧恢复，以及更长时间运行的内存和队列监测。
+本轮覆盖回执丢失、单次提交断管和半帧退出。两端均用历史 CLI 演练了 v4、v5 升级至 v6，退回完整备份后旧版仍能继续采集。没有安装常驻进程或个人钩子。
+
+## M8 可恢复发送端
+
+Windows 通过 205 项、Ubuntu 24.04.2（WSL2）通过 204 项常规 Rust 测试，各另跑 1 项系统凭据测试和 15 项 Node 测试。Windows 复验 DSH 完整宿主。其余真实宿主沿用 M7 证据。详见 [M8 验收 JSON](docs/compatibility-m8.json)。
+
+- [发送方中断恢复](docs/sender-recovery.md)覆盖发送前强制退出、接收端提交后未确认就退出，以及旧版接收端升级后补回执。重发保持逐字节一致。
+- [项目容量](docs/evidence-capacity.md)检查一个项目超限时整批回滚、不推进顺序号，另一个项目仍能写入。支持查询最早过期时间，保留期和额度不变。
+- [五分钟资源测试](docs/feedback-soak.md)在两个平台分别测量 M7 和 M8 的两个接收进程。每轮写满一个项目，新增 4096 条，另有 4096 条重试。采样包含进程内存及 SQLite 主库和 WAL 大小。
+
+后续应在接入方演练密钥轮换、状态备份与发送进程重启，评估多小时负载下的内存和磁盘使用。当前没有验证主机掉电、密钥丢失或跨设备恢复。
