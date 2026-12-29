@@ -1,0 +1,127 @@
+{
+  "baseline": "73f7a15",
+  "central_schema": 6,
+  "model_endpoint": "loopback stub",
+  "retention_days": 30,
+  "project_observation_limit": 4096,
+  "windows": {
+    "platform": "Windows x64",
+    "rust": "1.95.0",
+    "regular_tests": 197,
+    "credential_test": "Windows Credential Manager passed",
+    "node_tests": 5,
+    "dsh_chm_profile": "release",
+    "dsh": {
+      "harness": "dsh",
+      "version": "0.1.0-rc.8",
+      "commit": "a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b",
+      "node": "v24.15.0",
+      "profile": "headless",
+      "disabled": {
+        "indexLoaded": false,
+        "topicLoaded": false,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "relevant": {
+        "indexLoaded": true,
+        "topicLoaded": true,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "read": {
+        "indexLoaded": true,
+        "topicLoaded": false,
+        "toolRead": true,
+        "requests": 2,
+        "filesUnchanged": true
+      },
+      "feedback": {
+        "sessions": 2,
+        "observations": 2,
+        "retryDeduplicated": true,
+        "revisionInvalidated": true,
+        "authentication": {
+          "agents": 2,
+          "invalidSignatureRejected": true,
+          "streamContinued": true,
+          "revocationIsolated": true
+        }
+      },
+      "loadStatusVerified": true,
+      "passed": true
+    },
+    "streams_chm_profile": "debug",
+    "streams": {
+      "agents": 2,
+      "streamLines": 1024,
+      "inserted": 512,
+      "duplicateLines": 512,
+      "restartRetries": 2,
+      "activeAfterRevocation": 256,
+      "passed": true
+    }
+  },
+  "linux": {
+    "platform": "Ubuntu 24.04.2 x86_64 (WSL2)",
+    "rust": "1.101.0",
+    "regular_tests": 196,
+    "credential_test": "GNOME Keyring 46.1 private D-Bus passed",
+    "node_tests": 5,
+    "dsh_chm_profile": "debug",
+    "dsh": {
+      "harness": "dsh",
+      "version": "0.1.0-rc.8",
+      "commit": "a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b",
+      "node": "v24.15.0",
+      "profile": "headless",
+      "disabled": {
+        "indexLoaded": false,
+        "topicLoaded": false,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "relevant": {
+        "indexLoaded": true,
+        "topicLoaded": true,
+        "toolRead": false,
+        "requests": 1,
+        "filesUnchanged": true
+      },
+      "read": {
+        "indexLoaded": true,
+        "topicLoaded": false,
+        "toolRead": true,
+        "requests": 2,
+        "filesUnchanged": true
+      },
+      "feedback": {
+        "sessions": 2,
+        "observations": 2,
+        "retryDeduplicated": true,
+        "revisionInvalidated": true,
+        "authentication": {
+          "agents": 2,
+          "invalidSignatureRejected": true,
+          "streamContinued": true,
+          "revocationIsolated": true
+        }
+      },
+      "loadStatusVerified": true,
+      "passed": true
+    },
+    "streams_chm_profile": "debug",
+    "streams": {
+      "agents": 2,
+      "streamLines": 1024,
+      "inserted": 512,
+      "duplicateLines": 512,
+      "restartRetries": 2,
+      "activeAfterRevocation": 256,
+      "passed": true
+    }
+  }
+}

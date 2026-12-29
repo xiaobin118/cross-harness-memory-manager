@@ -1,4 +1,4 @@
-# 开发交接 · M5 跨会话证据
+# 开发交接 · M6 本地 Agent 签名反馈
 
 ## 当前基线
 
@@ -58,4 +58,12 @@ M4 常规测试在 Windows x64、Rust 1.95.0 上通过 180 项，Ubuntu 24.04.2�
 
 `dev/session-evidence` 基于 `63c12bf`。见[会话证据](docs/session-evidence.md)和[DSH 自动反馈](docs/dsh-host.md)。证据只在显式提交后保存，每项目最多 4096 条。30 天后查询忽略过期记录，成功写入或主动清理时删除。旧版中央库在首次打开时升级至 v5，采集队列结构保持不变。
 
-本轮 [验收 JSON](docs/compatibility-m5.json) 记录 Windows 和 Linux 的本地测试结果。后续工作可评估生产环境探针身份认证与跨设备撤销。当前范围只接收本地调用方声明，不安装后台钩子，未验证模型采纳、掉电恢复或跨设备同步。
+[M5 验收 JSON](docs/compatibility-m5.json) 记录 Windows 和 Linux 的本地测试结果。M5 的未签名观测在升级后仍按未认证处理。
+
+## M6 本地签名反馈
+
+`dev/agent-feedback` 基于 M5 的 `73f7a15`。本轮验收时 `main` 在 M4 的 `63c12bf`。中央库首次打开时升级到 schema v6，先停止旧进程并备份整个状态目录。见[授权、顺序号与重试协议](docs/agent-feedback.md)。
+
+[M6 验收 JSON](docs/compatibility-m6.json) 记录 Windows 197 项、Ubuntu 24.04.2（WSL2）196 项常规 Rust 测试。两端各另跑 1 项系统凭据测试、5 项 Node 测试与真实 DSH headless 宿主。两个并发接收进程共处理 1024 行，新增 512 条，重启后重复提交未新增记录，撤销一个授权后另一个仍保留 256 条有效观测。
+
+下一步优先验证长时间运行、接收进程在提交与确认之间意外退出时的重试，以及 Claude Code 和 Codex 的签名报告接入。当前没有安装常驻进程或个人钩子，未验证跨设备同步、掉电恢复或模型采纳。

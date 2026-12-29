@@ -39,7 +39,7 @@ git pull --ff-only
 git status --short --branch
 ```
 
-要验收 [M5](docs/session-evidence.md)，在干净工作区切换到 `dev/session-evidence`。使用全新测试状态目录，避免让旧客户端继续访问已升级的数据库。
+要验收 [M6 签名反馈](docs/agent-feedback.md)，在干净工作区切换到 `dev/agent-feedback`。使用全新测试状态目录。打开已有中央库会升级到 schema v6，升级前请停止旧进程并备份整个状态目录。
 
 在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
 
@@ -49,11 +49,14 @@ cargo +stable test --locked --test search_scoped --test diagnose --test context 
 cargo +stable run --locked -- memory context --help
 ```
 
-M5 分支额外运行以下命令。
+在 M6 分支额外运行以下命令。最后一条需要 Node.js，在 Windows 上将二进制路径改为 `target/debug/chm.exe`。
 
 ```sh
-cargo +stable test --locked --test evidence --test evidence_schema
+cargo +stable test --locked --test evidence --test evidence_schema --test agents
 cargo +stable run --locked -- memory evidence --help
+cargo +stable run --locked -- memory agent --help
+cargo +stable build --locked
+node scripts/compat/agent-streams.mjs target/debug/chm
 ```
 
 手动验证时按 [README](README.md) 显式提供临时状态目录和根目录。交接时分别记录 fixture、上游文件兼容和真实会话加载的证据。

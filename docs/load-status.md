@@ -3,6 +3,7 @@
 ```sh
 chm --state-dir STATE --json memory load-status --project demo
 chm --state-dir STATE --json memory load-status --project demo --evidence-stdin < observed.json
+chm --state-dir STATE --json memory load-status --project demo --authenticated-only
 ```
 
 第一条命令按记忆和来源列出最近一次采集、发布和[已保存的有效会话观测](session-evidence.md)。需要反映外部编辑时请先扫描。第二条命令额外叠加一次性观测。使用独立状态目录，勿向该管道传入密钥。
@@ -14,6 +15,8 @@ chm --state-dir STATE --json memory load-status --project demo --evidence-stdin 
 | `tool_read` | `reported` | 调用方报告工具成功返回正文。发起调用或请求失败均不计。 |
 
 缺少对应证据为 `unknown`。三列互不推导。`recorded_sessions` 是该端点当前有效的持久化会话数，不计本次临时观测。汇总结果不能证明两种行为属于同一会话，可用 `memory evidence list --project demo --session SESSION_REF` 查询明细。实测判定逻辑见 [DSH 完整宿主探针](../scripts/compat/dsh-host.mjs)。
+
+`authenticated_sessions` 只统计授权仍有效的签名会话。使用 `--authenticated-only` 时，`recorded_sessions`、会话加载和工具读取也只汇总这些观测。文件发布状态独立计算。此选项不能与 `--evidence-stdin` 共用。见[签名反馈](agent-feedback.md)。
 
 ## 探针如何提供报告
 
