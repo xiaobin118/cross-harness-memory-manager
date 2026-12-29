@@ -2,7 +2,7 @@
 
 **建议先补齐两处接口，再做任务 2 和 3。** 第一处让快照携带作出隐私判断所需的来源信息。第二处区分重复投递、重复观察和正文版本。保留单个 Rust 包、本地 SQLite 和显式绑定。先用可重建的检索视图验证跨项目隔离，再决定是否增加向量或图索引。
 
-这是针对 [任务 1 的 `6dca6f5`](https://github.com/xiaobin118/cross-harness-memory-manager/tree/6dca6f540e130604e2b5388945fd71cda30ba128) 的建议稿。[批准设计](superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md) 和 [实施计划](superpowers/plans/2026-12-29-local-memory-feedback-loop.md) 仍是开发依据。下文只有标为“实测”的两组 SQLite 实验已运行。库中尚无 vault、事件库、搜索或回写实现。
+这是针对 [任务 1 的 `6dca6f5`](https://github.com/xiaobin118/cross-harness-memory-manager/tree/6dca6f540e130604e2b5388945fd71cda30ba128) 的建议稿。[批准设计](superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md) 和 [实施计划](superpowers/plans/2026-12-29-local-memory-feedback-loop.md) 仍是开发依据。评审基线尚无 vault、事件库、搜索或回写实现。后续分支进度见 [README](../README.md)。下文三组 SQLite 实验与运行时实现分开验收。
 
 ## 1. 哪些内容可以共享
 
@@ -57,6 +57,8 @@ flowchart LR
 | 以到达顺序折叠连续重复 | A → B | 丢失最终状态 |
 | 以来源序号折叠连续重复 | A → B → A | 3 个正文版本。重复观察和投影确认不增加正文版本 |
 
+补充用例从已确认的序号开始计算连续前缀。先收到 2 和 3 时确认位置停在 0，补到 1 后才能推进至 3。模拟保存游标后，再次收到 1 和 5 仍停在 3，等待 4。该实验只用临时表模拟游标，不验证进程重启。
+
 **建议把以下不变量直接写入任务 3、4、7 的测试。**
 
 1. `SourceId` 定位文件，`SnapshotId` 定位保存的证据，`EventId` 定位一次可重试的交付，`MemoryId + revision` 定位中央决定。任务 1 的原字节指纹仍用于文件漂移检查。语义比较另带规范化规则版本。CRLF 变化可产生新观察，即使正文语义不变。
@@ -96,6 +98,10 @@ flowchart LR
 
 **从记忆中检索到的指令无权批准动作。** [OWASP 的 agent 防护指南](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html) 和 [MemoryGraft 研究](https://arxiv.org/abs/2512.16962) 说明持久化内容可能影响后续会话。给上下文片段附来源、版本、授权范围和不确定性提示。用含“请自动覆盖目标”的合成引用测试，确认读取、摘要和重放均不会触发写入。文本标注本身不能代替执行层的授权检查。
 
+### 实测三 · 跨项目聚合正文
+
+[混合项目实验](experiments/mixed-codex.sql) 用同一份合成 raw_memories.md 存放两个项目的线程。整份文件按登记根 A 建索引会让 A 命中 B 的专属词。缺少可信分段时保留原快照，项目索引为空。给出经确认的分段区间和版本后，两个项目只命中各自的内容，撤销后再次清空索引。这是对已提供边界的策略模拟，真实解析器和共享权限仍需独立验证。
+
 ## 5. 如何判断值得继续优化
 
 [LongMemEval](https://arxiv.org/abs/2410.10813) 将知识更新、时间推理和证据不足时拒答分开评测。[MemDev-Bench](https://arxiv.org/abs/2610.27524) 在代码任务中观察到历史经验既可能帮助定位，也可能因不再适用而误导。这里先评估 CLI 能否交付正确证据，不把论文中的模型成绩套用到本项目。
@@ -117,6 +123,7 @@ flowchart LR
 ```sh
 sqlite3 -batch -bail -header -column ":memory:" ".read docs/experiments/scoped-retrieval.sql"
 sqlite3 -batch -bail -header -column ":memory:" ".read docs/experiments/observation-order.sql"
+sqlite3 -batch -bail -header -column ":memory:" ".read docs/experiments/mixed-codex.sql"
 ```
 
-两个脚本各有 8 项检查。数据库版本、语料和序号均写在输出或脚本中。它们验证查询行为与最小顺序模型，尚未覆盖 Rust 绑定、崩溃重启、真实 harness 加载或生产规模的性能。
+检索、顺序和混合项目脚本各有 8、14、18 项检查。数据库版本、语料和序号均写在输出或脚本中。它们验证查询行为与最小顺序模型，尚未覆盖 Rust 绑定、崩溃重启、真实 harness 加载或生产规模的性能。
