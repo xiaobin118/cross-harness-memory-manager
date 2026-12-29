@@ -70,6 +70,12 @@ pub struct Observation {
     conflict_id: Option<String>,
 }
 
+impl Observation {
+    pub(crate) fn action(&self) -> &'static str {
+        self.action.as_str()
+    }
+}
+
 struct Binding {
     memory: String,
     position: u64,

@@ -1,4 +1,5 @@
 mod cli;
+mod pipe_key;
 
 use clap::Parser;
 use std::process::ExitCode;

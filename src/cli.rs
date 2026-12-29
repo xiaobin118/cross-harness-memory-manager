@@ -1,6 +1,6 @@
+use crate::pipe_key::open_vault;
 use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
-use chm::reconcile::open_vault;
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
 use chm::store::{MemorySummary, Store};
@@ -21,6 +21,11 @@ pub struct Cli {
     state_dir: PathBuf,
     #[arg(long, global = true)]
     pub json: bool,
+    /// Supply exactly 32 random key bytes via stdin, then close the pipe.
+    /// The first vault command associates this state directory with the key.
+    /// Root and audit ignore this option. Incompatible with --take text.
+    #[arg(long, global = true)]
+    key_stdin: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -51,6 +56,8 @@ enum Memory {
     },
     /// Resume interrupted writes, replay queued observations and rescan.
     Recover,
+    /// List redacted events in commit order, including review and write links.
+    Audit,
     /// List current revisions, optionally limited to a registered project.
     List {
         #[arg(long)]
@@ -190,6 +197,18 @@ fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a Regi
 impl Cli {
     pub fn run(&self) -> Result<()> {
         let Command::Memory(command) = &self.command;
+        if self.key_stdin
+            && matches!(
+                command,
+                Memory::Conflicts(Conflicts::Resolve {
+                    take: Take::Text,
+                    ..
+                })
+            )
+        {
+            // Never interpret key bytes as replacement Markdown.
+            return Err(Error::InvalidInput);
+        }
         if let Memory::Root(root) = command {
             return self.root(root);
         }
@@ -217,7 +236,14 @@ impl Cli {
                 *once,
             );
         }
-        let vault = open_vault(&state)?;
+        // Auditing requires only opaque event metadata, even if the caller
+        // has lost the data key. Never provision a key just to view events.
+        if matches!(command, Memory::Audit) {
+            let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
+            let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
+            return self.print_result("events", store.audit()?);
+        }
+        let vault = open_vault(&state, self.key_stdin)?;
         match command {
             Memory::Recover => {
                 let report = Collector::open(&state, &vault)?.recover()?;
@@ -250,8 +276,12 @@ impl Cli {
         }
         let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
         let memories = match command {
-            Memory::Root(_) | Memory::Scan { .. } | Memory::Watch { .. } | Memory::Recover => {
-                unreachable!("handled before opening the central store")
+            Memory::Root(_)
+            | Memory::Scan { .. }
+            | Memory::Watch { .. }
+            | Memory::Recover
+            | Memory::Audit => {
+                unreachable!("handled before the general command dispatcher")
             }
             Memory::List { project } => store.memories(project.as_deref())?,
             Memory::Show { memory_id } => {
@@ -337,7 +367,7 @@ impl Cli {
             return Err(Error::RootUnavailable);
         }
         let mut watcher = Watcher::new(roots);
-        let vault = open_vault(state)?;
+        let vault = open_vault(state, self.key_stdin)?;
         let mut collector = Collector::open(state, &vault)?;
         collector.mark_restart()?;
         loop {

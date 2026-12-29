@@ -30,4 +30,21 @@
 ## 证据边界
 
 - **fixture 解析通过**。在 Windows x64、Rust stable 1.95 上用 `cargo +stable test --test adapters` 验证手工登记后的文件发现、原始字节和能力限制。`cargo +stable test --lib` 另验证读取过程中等长替换和重试耗尽。未验证完整原生语义、插件注入或多文件一致性。
-- **真实 harness 加载**三者均未验证。需要分别在隔离配置中用对应版本启动新会话，记录实际检索或加载该样本的证据。Windows 上的 CLI 回写和撤销只使用临时目录与合成数据，未验证真实插件文件兼容性、DSH 写入或 Codex 再生成。
+| 来源 | fixture 解析 | 真实文件兼容 | 真实 harness 加载 |
+| --- | --- | --- | --- |
+| DSH 项目 topic | 通过 | 已验证上述固定提交的项目存储模块生成的 `caching.md` | 未运行 DSH 会话 |
+| Claude Code | 通过，独占目标可回写和撤销 | 仅管理器生成的 `shared.md`，无原生样本 | 未运行 |
+| Codex | 通过，真实 CLI 只读导入并密封 `MEMORY.md` | 未运行原生生成器 | 未运行 |
+
+### 任务 8 的验收记录
+
+Windows x64 10.0.26300 上使用 Rust stable 1.95.0、发行构建内置的 SQLite 3.55.0 和 Node.js 24.15.0。运行 `cargo +stable build --release --locked --offline`。从上述 DSH 提交取出 [store.js](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/store.js) 与 [paths.js](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/paths.js)，在临时项目用 `makeProjectStore(cwd).write("caching.md", content)` 生成匿名 A、B，核对上游读回和主题枚举。直接调用存储层，未安装插件或启动模型。每条 CLI 命令都启动独立的 `chm` 进程。
+
+先写入 `A\r\n`，扫描、绑定并发布到 Claude 临时目标。插件改为 `B\n` 后扫描，来源和记忆 ID 保持一致，中央版本从 v1 更新为 v2。再将目标替换为 `C\r\n`，扫描后按下表分别裁决。两次运行中，事件位置 8–12 依次对应冲突、裁决、计划、准备和确认，共享各自的关联 ID。重启恢复后再扫两次，并重复执行同一计划，审计完全相同。
+
+| 裁决 | 版本 | 目标字节 | 本次计划的有效回写 | 重复执行 | 撤销 |
+| --- | --- | --- | --- | --- | --- |
+| central | v2 | `B\n` | 1 | 返回原收据，位置 12 | 逐字节恢复 `C\r\n` |
+| source | v3 | `C\r\n` | 0 | 返回原收据，位置 12 | 无需撤销 |
+
+独立的 Codex 临时根用合成随机密钥验证 v1 → v2、恢复时零重复投递、未建全文索引、拒绝目标绑定和无密钥审计。Windows 上 `cargo +stable fmt --check` 和 `cargo +stable clippy --locked --all-targets -- -D warnings` 通过，`cargo +stable test --locked --all-targets -- --nocapture` 共 147 项通过，0 失败，0 忽略。Linux、macOS、系统密钥库往返和断电恢复未验证。

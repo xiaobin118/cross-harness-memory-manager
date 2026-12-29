@@ -72,10 +72,26 @@ fn a_new_branch_invalidates_review_and_source_choice_is_explicit() {
             .is_err()
     );
     let choice = || Choice::Source(Some(id.as_str().to_owned()));
+    let selected = store
+        .conflicts()
+        .unwrap()
+        .into_iter()
+        .find(|c| &c.conflict_id != key)
+        .unwrap()
+        .conflict_id;
     let receipt = store.resolve(key, &view.token, choice()).unwrap();
     assert_eq!(receipt.version, 3);
     store.rebuild().unwrap();
     assert_eq!(store.resolve(key, &view.token, choice()).unwrap(), receipt);
+    let audit = serde_json::to_value(store.audit().unwrap()).unwrap();
+    let decision = audit.as_array().unwrap().last().unwrap();
+    assert_eq!(decision["conflict_id"], *key);
+    assert_eq!(decision["selected_conflict_id"], selected);
+    let closed = decision["resolved_conflict_ids"].as_array().unwrap();
+    assert_eq!(closed.len(), 2);
+    for branch in [key, &selected] {
+        assert!(closed.iter().any(|v| v == branch));
+    }
     assert_eq!(
         vault.get(&store.head(mem).unwrap().unwrap().body).unwrap(),
         b"D"

@@ -186,13 +186,32 @@ enum Take {
 #[serde(deny_unknown_fields)]
 pub struct Resolution {
     actor: String,
-    conflict_id: String,
+    pub(crate) conflict_id: String,
     inputs: Inputs,
     take: Take,
     output: BodyRef,
 }
 
 impl Resolution {
+    pub(crate) fn selected_conflict(&self) -> Option<&str> {
+        match &self.take {
+            Take::Source(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolved_conflicts(&self) -> impl Iterator<Item = &str> {
+        self.inputs.branches.iter().map(|b| b.conflict_id.as_str())
+    }
+
+    pub(crate) fn choice(&self) -> &'static str {
+        match self.take {
+            Take::Central => "central",
+            Take::Source(_) => "source",
+            Take::Text => "text",
+        }
+    }
+
     pub(crate) fn bodies(&self) -> impl Iterator<Item = &BodyRef> {
         self.inputs.bodies().chain([&self.output])
     }
@@ -216,12 +235,9 @@ impl Resolution {
         if self.actor != "local-user" {
             return Err(Error::InvalidInput);
         }
-        let selected = match &self.take {
-            Take::Source(id) => Some(id),
-            _ => None,
-        };
+        let selected = self.selected_conflict();
         for branch in &self.inputs.branches {
-            let accepted = selected == Some(&branch.conflict_id);
+            let accepted = selected == Some(branch.conflict_id.as_str());
             let changed = tx.execute(
                 "UPDATE conflicts SET status='resolved' WHERE conflict_id=?1 AND status='open'",
                 [&branch.conflict_id],

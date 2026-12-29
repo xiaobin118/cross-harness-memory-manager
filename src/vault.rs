@@ -152,7 +152,7 @@ impl<K: KeyProvider> Vault<K> {
 
     /// An unconfigured CLI can work with ordinary memories without touching
     /// the system keychain. Encrypted writes require explicit provisioning.
-    pub(crate) fn unconfigured(dir: PathBuf, keys: K) -> Self {
+    pub fn unconfigured(dir: PathBuf, keys: K) -> Self {
         Self {
             dir,
             key_id: None,

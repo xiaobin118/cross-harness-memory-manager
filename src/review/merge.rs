@@ -77,7 +77,7 @@ impl Input {
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MergeIntent {
-    plan_id: String,
+    pub(crate) plan_id: String,
     memory_id: String,
     scope: String,
     policy: String,

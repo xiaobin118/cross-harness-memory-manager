@@ -2,7 +2,7 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已实现任务 1–7。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目查询版本、裁决冲突、合并中央记忆，并对管理器拥有的 Claude Markdown 预览、回写和撤销。参见[适配器支持矩阵](docs/adapter-support.md)。
+**当前分支已完成任务 1–8 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目查询版本、裁决冲突、合并中央记忆，并对管理器拥有的 Claude Markdown 预览、回写和撤销。可按事件追踪裁决与写入。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
@@ -29,7 +29,9 @@ chm --state-dir STATE --json memory search orchard --project demo
 
 同一来源先后写入 A、B、A 时依次产生三个版本。重复扫描跳过未变字节。三方比较只归一化 CRLF，绑定仍保留端点的原始字节引用。中央单方更新产生 `projection` 候选，双方分歧产生 `conflict`，文件缺失记录 `missing`，已知文件变成不可解析格式时记录 `review`。扫描不写回文件。未识别的新文件只进入适配器清单。一次扫描按来源分别提交，中途出错可重新扫描。
 
-Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。多硬链接文件按敏感内容处理。CLI 从状态目录的 `key-id` 读取已配置的系统密钥标识，文件中不放密钥本身。尚无密钥初始化命令，未配置时敏感写入返回 `key-unavailable`。Codex 测试使用库接口与合成密钥。查询命令只打印元数据，项目范围用摘要表示。
+Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。Codex 与多硬链接文件按敏感内容处理。默认从状态目录的 `key-id` 读取已配置的系统密钥标识，未配置时敏感写入返回 `key-unavailable`。查询只打印元数据，项目范围用摘要表示。
+
+隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续命令均需通过管道提供相同的密钥，`root` 和 `audit` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](tests/codex_cli.rs)。
 
 ## 监听与离线恢复
 
@@ -113,8 +115,15 @@ chm --state-dir STATE --json memory apply REVERSE_PLAN_ID
 cargo +stable test --locked --lib --test projection --test projection_cli --test projection_guard
 ```
 
-## 第一条端到端验收用例（待补离线恢复与审计）
+## 审计与端到端验收
 
-两个 harness 从相同的记忆 A 分别编辑出 B 和 C。CLI 保留三方内容，列出冲突，接受开发者的裁决，并在备份后更新目标文件。重启 CLI、再次扫描并重复应用同一计划后，中央版本和有效回写次数应保持稳定。
+```sh
+chm --state-dir STATE --json memory audit
+cargo +stable test --locked --test cli_loop --test codex_cli --test audit
+```
+
+`events` 按提交位置排列。先用 `conflict_id` 定位冲突，按 `correlation_id` 找到同一条处理链，用 `causation_id` 回溯上一步。多分支裁决中，`selected_conflict_id` 表示采纳的外部分支，`resolved_conflict_ids` 包含一起关闭的全部冲突。按 `plan_id` 查看 `projection_observed` 的 `changed` 可区分实际写入与无需改动的确认。自由格式的事件标识会用稳定别名代替，审计不输出正文、快照引用、路径或裁决令牌。
+
+[闭环用例](tests/cli_loop.rs) 让 DSH 和 Claude 从同一个 A 分别改成 B 和 C。选择中央版本保留 v2，回写 B 后可按原始字节恢复 C。选择来源则采纳 C 为 v3，目标无需改写。两条路径均执行恢复、两次扫描和重复 apply，校验版本、文件和审计记录。
 
 协作时可以用实施计划中的任务号标识 issue 或 PR，并附上对应测试结果。测试数据使用临时目录和合成记忆。
