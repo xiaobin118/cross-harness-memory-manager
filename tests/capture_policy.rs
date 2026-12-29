@@ -182,6 +182,155 @@ fn broken_project_does_not_hold_up_an_independent_scan() {
 }
 
 #[test]
+fn failed_scan_and_watch_do_not_consume_an_unreported_gap() {
+    for args in [&["scan"][..], &["watch", "--once"][..]] {
+        let f = Fixture::new();
+        let root = f.register("dsh");
+        f.replace("dsh/topic.md", b"orchard");
+        let scan = f.run(&["scan"]);
+        let id = scan["items"][0]["memory_id"].as_str().unwrap();
+        fs::create_dir(f.dir().join("other")).unwrap();
+        f.run(&[
+            "root",
+            "add",
+            "--harness",
+            "dsh",
+            "--project",
+            "other",
+            "--path",
+            "other",
+        ]);
+        fs::rename(f.dir().join("other"), f.dir().join("offline")).unwrap();
+        let state = f.dir().join("state");
+        let vault = chm::reconcile::open_vault(&state).unwrap();
+        chm::collector::Collector::open(&state, &vault)
+            .unwrap()
+            .mark_dirty(&root)
+            .unwrap();
+        f.replace("dsh/topic.md", b"second");
+        fail(&f, args, "root-unavailable");
+        let info = &status(&f, "demo")[0];
+        assert_eq!(info["gap"], true);
+        assert_eq!(info["pending"], 0);
+        assert_eq!(f.run(&["show", id])["memory"]["version"], 2);
+        let strict = [
+            "context",
+            "--project",
+            "demo",
+            "--ids",
+            id,
+            "--require-clean",
+        ];
+        fail(&f, &strict, "capture-not-clean");
+        assert_eq!(f.run(&["scan", "--project", "demo"])["gaps"], json!([root]));
+        assert_eq!(f.run(&strict)["items"][0]["body"], "second");
+        assert_eq!(f.run(&["scan", "--project", "demo"])["gaps"], json!([]));
+    }
+}
+
+#[test]
+fn gap_consumption_is_atomic_across_roots() {
+    let f = Fixture::new();
+    let first = f.register("dsh");
+    let second = f.register("claude");
+    f.run(&["scan"]);
+    let ingress = rusqlite::Connection::open(f.dir().join("state/ingress.sqlite3")).unwrap();
+    ingress
+        .execute_batch(&format!(
+            "UPDATE streams SET gap=1;
+         CREATE TRIGGER stop_clear BEFORE UPDATE OF gap ON streams
+         WHEN NEW.gap=0 AND NEW.root_id='{second}'
+         BEGIN SELECT RAISE(ABORT,'lost gap'); END;"
+        ))
+        .unwrap();
+    fail(&f, &["scan"], "database");
+    assert!(
+        status(&f, "demo")
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["gap"] == true)
+    );
+    ingress.execute_batch("DROP TRIGGER stop_clear").unwrap();
+    assert_eq!(f.run(&["scan"])["gaps"], json!([first, second]));
+}
+
+#[test]
+fn failed_echo_does_not_skip_another_projects_delivery_or_recheck() {
+    let f = Fixture::new();
+    let broken = f.register("dsh");
+    fs::create_dir(f.dir().join("healthy")).unwrap();
+    f.run(&[
+        "root",
+        "add",
+        "--harness",
+        "dsh",
+        "--project",
+        "other",
+        "--path",
+        "healthy",
+    ]);
+    f.replace("healthy/topic.md", b"orchard");
+    f.run(&["scan"]);
+    let state = f.dir().join("state");
+    let vault = chm::reconcile::open_vault(&state).unwrap();
+    f.replace("dsh/topic.md", b"broken");
+    chm::collector::Collector::open(&state, &vault)
+        .unwrap()
+        .capture(&broken)
+        .unwrap();
+    let ingress = rusqlite::Connection::open(state.join("ingress.sqlite3")).unwrap();
+    ingress
+        .execute(
+            "UPDATE outbox SET echo_plan='missing-plan' WHERE acknowledged=0",
+            [],
+        )
+        .unwrap();
+    // Clear the comparison watermark to require a recheck on unchanged bytes.
+    let central = rusqlite::Connection::open(state.join("memory.sqlite3")).unwrap();
+    central
+        .execute("UPDATE bindings SET last_head=NULL", [])
+        .unwrap();
+    f.replace("healthy/new.md", b"banyan");
+    fail(&f, &["scan"], "item-missing");
+    assert_eq!(status(&f, "demo")[0]["pending"], 1);
+    assert_eq!(status(&f, "other")[0]["pending"], 0);
+    assert_eq!(
+        f.run(&["search", "banyan", "--project", "other"])["memories"][0]["version"],
+        1
+    );
+    let count: i64 = central
+        .query_row(
+            "SELECT count(*) FROM bindings WHERE last_action='confirmed' AND last_head=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+    ingress
+        .execute("UPDATE outbox SET echo_plan=NULL WHERE acknowledged=0", [])
+        .unwrap();
+    f.run(&["scan"]);
+    assert_eq!(status(&f, "demo")[0]["pending"], 0);
+
+    // Simulate a lost ACK restored with a different delivery for a known event.
+    ingress
+        .execute(
+            "UPDATE outbox SET acknowledged=0,echo_plan='different' WHERE root_id=?1",
+            [&broken],
+        )
+        .unwrap();
+    f.replace("healthy/new.md", b"pineapple");
+    fail(&f, &["scan"], "event-id-conflict");
+    assert_eq!(status(&f, "demo")[0]["pending"], 1);
+    assert_eq!(status(&f, "other")[0]["pending"], 0);
+    assert_eq!(
+        f.run(&["search", "pineapple", "--project", "other"])["memories"][0]["version"],
+        2
+    );
+}
+
+#[test]
 fn pre_upgrade_queue_reports_unknown_time_until_successful_scan() {
     let f = Fixture::new();
     f.register("dsh");

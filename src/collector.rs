@@ -83,6 +83,43 @@ impl Delivery {
             action: "unchanged".into(),
         }))
     }
+
+    fn receive<K: KeyProvider>(
+        &self,
+        store: &mut Store<'_, K>,
+        root: &RegisteredRoot,
+    ) -> Result<(ScanItem, bool)> {
+        if let Some(prior) = self.previous(&store.db, root)? {
+            return Ok((prior, true));
+        }
+        let echo = if let Some(id) = &self.echo_plan {
+            store.is_projection_echo(id, &self.source_id, &self.sample)?
+        } else {
+            false
+        };
+        let item = reconcile::receive(
+            store,
+            root,
+            self.source_id.clone(),
+            &self.sample,
+            Some(self),
+            echo,
+        )?;
+        Ok((item, false))
+    }
+}
+
+#[derive(Default)]
+struct ProjectErrors {
+    blocked: HashSet<String>,
+    first: Option<Error>,
+}
+
+impl ProjectErrors {
+    fn record(&mut self, root: &RegisteredRoot, error: Error) {
+        self.blocked.insert(root.project().to_owned());
+        self.first.get_or_insert(error);
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -256,53 +293,51 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
     }
 
     pub fn drain(&mut self) -> Result<ReconcileReport> {
+        self.drain_with_gaps(true)
+    }
+
+    /// A one-shot watch may deliver healthy streams even if a capture error
+    /// prevents it from returning the report. Keep those gaps for the next run.
+    pub fn drain_with_gaps(&mut self, report_gaps: bool) -> Result<ReconcileReport> {
         let _guard = lock(&self.state)?;
         let mut store = self.central()?;
-        self.deliver(&mut store, &self.roots)
+        let mut report = self.deliver_all(&mut store)?;
+        if report_gaps {
+            report.gaps = self.take_gaps(&self.roots)?;
+        }
+        Ok(report)
+    }
+
+    fn deliver_all(&self, store: &mut Store<'_, K>) -> Result<ReconcileReport> {
+        let mut errors = ProjectErrors::default();
+        let report = self.deliver(store, &self.roots, &mut errors)?;
+        errors.first.map_or(Ok(report), Err)
     }
 
     fn deliver(
         &self,
         store: &mut Store<'_, K>,
         roots: &[RegisteredRoot],
+        errors: &mut ProjectErrors,
     ) -> Result<ReconcileReport> {
         let mut report = ReconcileReport::default();
         // Dependencies may span several roots of one project. Preserve their
         // order on failure while allowing unrelated projects to advance.
-        let mut blocked = HashSet::new();
-        let mut failure = None;
         for d in queue::pending(&self.ingress)? {
             let Some(root) = roots.iter().find(|r| r.id() == d.root_id) else {
                 continue;
             };
-            if blocked.contains(root.project()) {
+            if errors.blocked.contains(root.project()) {
                 continue;
             }
-            let item = if let Some(prior) = d.previous(&store.db, root)? {
-                report.retried += 1;
-                prior
-            } else {
-                let echo = if let Some(id) = &d.echo_plan {
-                    store.is_projection_echo(id, &d.source_id, &d.sample)?
-                } else {
-                    false
-                };
-                match reconcile::receive(
-                    store,
-                    root,
-                    d.source_id.clone(),
-                    &d.sample,
-                    Some(&d),
-                    echo,
-                ) {
-                    Ok(item) => item,
-                    Err(error) => {
-                        blocked.insert(root.project());
-                        failure.get_or_insert(error);
-                        continue;
-                    }
+            let (item, retried) = match d.receive(store, root) {
+                Ok(result) => result,
+                Err(error) => {
+                    errors.record(root, error);
+                    continue;
                 }
             };
+            report.retried += usize::from(retried);
             // This is intentionally a second transaction, only after the
             // central event and the consumer cursor are durable together.
             if self.ingress.execute(
@@ -315,19 +350,25 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
             report.items.push(item);
             report.delivered += 1;
         }
-        if let Some(error) = failure {
-            return Err(error);
-        }
+        Ok(report)
+    }
+
+    // Only consume gaps once all work for this report has succeeded. A failed
+    // UPDATE on a later root must not hide an earlier root's warning.
+    fn take_gaps(&self, roots: &[RegisteredRoot]) -> Result<Vec<String>> {
+        let tx = self.ingress.unchecked_transaction()?;
+        let mut gaps = Vec::new();
         for root in roots {
-            if self.ingress.execute(
+            if tx.execute(
                 "UPDATE streams SET gap=0 WHERE root_id=?1 AND gap=1",
                 [root.id()],
             )? == 1
             {
-                report.gaps.push(root.id().into());
+                gaps.push(root.id().into());
             }
         }
-        Ok(report)
+        tx.commit()?;
+        Ok(gaps)
     }
 
     pub fn scan(&mut self, project: Option<&str>) -> Result<ReconcileReport> {
@@ -338,36 +379,31 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
             .filter(|r| project.is_none_or(|p| r.project() == p))
             .cloned()
             .collect();
-        self.scan_roots(&roots)
+        let mut report = self.scan_roots(&roots)?;
+        report.gaps = self.take_gaps(&roots)?;
+        Ok(report)
     }
 
     fn scan_roots(&mut self, roots: &[RegisteredRoot]) -> Result<ReconcileReport> {
         let mut captured = Vec::new();
-        let mut blocked = HashSet::new();
-        let mut failure = None;
+        let mut errors = ProjectErrors::default();
         for root in roots {
             match self.capture_root(root) {
                 Ok(report) => captured.push((root, report.seen)),
                 Err(error) => {
                     // Capture the remaining streams even if this project cannot
                     // advance. Preserve ordering across its dependent roots.
-                    blocked.insert(root.project());
-                    failure.get_or_insert(error);
+                    errors.record(root, error);
                 }
             }
         }
-        let ready: Vec<_> = roots
-            .iter()
-            .filter(|r| !blocked.contains(r.project()))
-            .cloned()
-            .collect();
-        if ready.is_empty()
-            && let Some(error) = failure.take()
+        if roots.iter().all(|r| errors.blocked.contains(r.project()))
+            && let Some(error) = errors.first.take()
         {
             return Err(error);
         }
         let mut store = self.central()?;
-        let mut report = self.deliver(&mut store, &ready)?;
+        let mut report = self.deliver(&mut store, roots, &mut errors)?;
         let mut items: HashMap<_, _> = report
             .items
             .drain(..)
@@ -376,7 +412,7 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
         // Preserve discovery order and revisit an unchanged local file if a
         // central-only edit occurred since the last capture.
         for (root, seen) in captured {
-            if blocked.contains(root.project()) {
+            if errors.blocked.contains(root.project()) {
                 continue;
             }
             for (id, sample) in seen {
@@ -385,8 +421,7 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
                     _ => match reconcile::receive(&mut store, root, id, &sample, None, false) {
                         Ok(item) => item,
                         Err(error) => {
-                            blocked.insert(root.project());
-                            failure.get_or_insert(error);
+                            errors.record(root, error);
                             break;
                         }
                     },
@@ -394,7 +429,7 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
                 report.items.push(item);
             }
         }
-        failure.map_or(Ok(report), Err)
+        errors.first.map_or(Ok(report), Err)
     }
 
     pub fn recover(&mut self) -> Result<RecoveryReport> {
@@ -451,17 +486,13 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
                 Err(e) => return Err(e),
             }
         }
-        let earlier = self.deliver(&mut store, &roots)?;
+        let earlier = self.deliver_all(&mut store)?;
         // After downtime the latest bytes are observable, but no filesystem
         // scan can establish that every intermediate value was seen.
         self.mark_restart()?;
         let current = self.scan_roots(&roots)?;
         report.items = earlier.items;
         report.items.extend(current.items);
-        report.gaps = earlier.gaps;
-        report.gaps.extend(current.gaps);
-        report.gaps.sort();
-        report.gaps.dedup();
         report.delivered = earlier.delivered + current.delivered;
         report.retried = earlier.retried + current.retried;
         report.conflicts = store
@@ -477,6 +508,8 @@ impl<'a, K: KeyProvider> Collector<'a, K> {
             )?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        report.gaps = self.take_gaps(&roots)?;
+        report.gaps.sort();
         Ok(report)
     }
 }

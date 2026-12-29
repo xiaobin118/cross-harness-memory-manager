@@ -738,7 +738,7 @@ impl Cli {
                     failure.get_or_insert(error);
                 }
             }
-            let report = collector.drain();
+            let report = collector.drain_with_gaps(!once || failure.is_none());
             if once {
                 if let Some(error) = failure {
                     return Err(error);
