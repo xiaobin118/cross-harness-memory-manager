@@ -48,7 +48,14 @@ export async function run(exe,args,{env,cwd,timeout=60000,input=''}) {
   const child=spawn(exe,args,{env,cwd,windowsHide:true,stdio:'pipe'});
   const stdout=[],stderr=[];
   let size=0, failure;
-  const stop = reason => { failure=reason; child.kill('SIGKILL'); };
+  const stop = reason => {
+    if (failure) return;
+    failure = reason;
+    child.kill('SIGKILL');
+    // A launcher can exit while a descendant still owns a copy of the pipe.
+    // Close our ends too so waiting for 'close' remains bounded.
+    for (const stream of child.stdio) stream?.destroy();
+  };
   for (const [stream,chunks] of [[child.stdout,stdout],[child.stderr,stderr]]) {
     stream.on('data', chunk => {
       size+=chunk.length;

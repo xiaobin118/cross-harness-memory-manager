@@ -36,6 +36,19 @@ test('fresh directories are removed on failure and invalid names are refused', a
   await assert.rejects(isolated('../bad', () => {}));
 });
 
+test('a descendant holding a launcher pipe cannot extend the deadline', async () => {
+  await isolated('deadline', async ({project,env}) => {
+    // Finite lifetime even on failure. No files, subprocess tools or network.
+    const launcher = `require('node:child_process').spawn(process.execPath,
+      ['-e','setTimeout(()=>{},3200)'],{stdio:'inherit',windowsHide:true}).unref();
+      setTimeout(()=>{},3500)`;
+    const start = Date.now();
+    await assert.rejects(run(process.execPath, ['-e', launcher],
+      {env,cwd:project,timeout:900}), /probe timeout/);
+    assert.ok(Date.now() - start < 2700);
+  });
+});
+
 test('loopback server delivers synthetic data and closes on completion', async () => {
   let url;
   await modelServer((req,res,body) => res.end(body), async base => {

@@ -11,7 +11,12 @@ function defaultCli() {
   if (process.platform === "win32") {
     for (const dir of (process.env.PATH ?? "").split(delimiter)) {
       if (!isAbsolute(dir) || !existsSync(join(dir, "codex.cmd"))) continue;
-      const js = join(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
+      const root = join(dir, "node_modules", "@openai", "codex");
+      const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+      const native = join(root, "node_modules", "@openai", "codex-win32-" + process.arch,
+        "vendor", arch + "-pc-windows-msvc", "bin", "codex.exe");
+      if (existsSync(native)) return native;
+      const js = join(root, "bin", "codex.js");
       if (existsSync(js)) return js;
     }
   }
