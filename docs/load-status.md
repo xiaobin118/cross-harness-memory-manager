@@ -1,5 +1,7 @@
 # 按端点核对记忆是否被使用
 
+每行的 `root_id` 与 `memory root list` 的 `id` 对应。按授权根过滤后，再用 `source_id` 区分不同文件。输出不包含项目文件路径。签名报告的真实宿主示例见[Claude Code 与 Codex 探针](signed-hosts.md)。
+
 ```sh
 chm --state-dir STATE --json memory load-status --project demo
 chm --state-dir STATE --json memory load-status --project demo --evidence-stdin < observed.json

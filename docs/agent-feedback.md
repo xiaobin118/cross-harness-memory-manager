@@ -1,4 +1,4 @@
-# M6 · 本地 Agent 签名反馈
+# 本地 Agent 签名反馈
 
 要回答“哪个报告方观察到这个版本被使用”，为每个报告方单独分配密钥，按项目和已登记根目录授权。查询时加 `--authenticated-only`，只汇总授权仍有效、版本和绑定位置仍匹配的签名观测。
 
@@ -13,6 +13,8 @@
 
 使用隔离的测试状态目录。先登记根目录、扫描、查询 `load-status`。将下例的 `ROOT_ID` 替换为对应项目的根 ID，`PUBLIC_KEY_HEX` 替换为报告方公钥。不要传入私钥。
 
+M7 起，`load-status` 每行的 `root_id` 对应 `root list` 中的 `id`。同一项目有多个同类根时，先匹配授权的 `root_id`，再选 `source_id`。报告只包含原有定位字段，根 ID 不加入签名载荷。
+
 ```sh
 chm --state-dir STATE --json memory root list
 chm --state-dir STATE --json memory scan --project demo
@@ -26,6 +28,8 @@ chm --state-dir STATE --json memory agent list --project demo
 ## 报告协议
 
 构造 [M5 报告](session-evidence.md)，只使用 `accepts_evidence=true` 的端点。每批只覆盖授权根中的记录。字段必须严格匹配，不能携带正文或路径。每次会话独立生成高熵随机 `session_id`，重试时保持不变。
+
+协议中的对象一律用具名字段表示，`producer`、`kind` 用字符串。接收方拒绝位置数组、对象形式的枚举值、重复键和额外字段。这个检查也适用于未签名和一次性观测。
 
 下例使用 Node.js。传入的 `privateKey` 为报告方的 Ed25519 私钥对象，`report` 是 M5 对象。内部载荷只序列化一次，签名覆盖固定前缀、一个 LF 字节和载荷的原始 UTF-8 字节。外层 JSON 中的 `payload` 为字符串。
 

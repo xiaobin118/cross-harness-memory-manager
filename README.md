@@ -6,7 +6,9 @@
 
 [Windows 与 Linux 验收](docs/adapter-support.md)覆盖 DSH 完整 headless 宿主、Claude Code 和 Codex。`memory load-status` 分开报告文件发布、会话加载和工具读取。只发布 `shared.md` 不保证新会话首轮出现正文。
 
-**M6 支持多个本地 Agent 分别签名并提交观测。** 管理者用 `memory agent grant` 按项目和根目录授权。报告方用 `memory evidence submit` 单次提交，或通过 `memory evidence serve` 的标准输入连续提交。查询时加 `memory load-status --project demo --authenticated-only` 可只统计授权仍有效的签名观测。参见[签名接入示例](docs/agent-feedback.md)和[会话证据保留规则](docs/session-evidence.md)。
+**多个本地 Agent 可以分别签名并提交观测。** 管理者用 `memory agent grant` 按项目和根目录授权。报告方根据 `load-status` 的 `root_id` 选择已授权端点，用 `memory evidence submit` 单次提交，或通过 `memory evidence serve` 的标准输入连续提交。`memory load-status --project demo --authenticated-only` 只统计授权仍有效的签名观测。参见[签名接入示例](docs/agent-feedback.md)和[会话证据保留规则](docs/session-evidence.md)。
+
+**M7 验证了回执丢失后的重试。** 发送方保留最后一份原始签名报告，收到回执后再推进序号。参见[中断恢复与并发测试](docs/agent-recovery.md)、[Claude Code 与 Codex 的接入范围](docs/signed-hosts.md)和[集成评审与性能实测](docs/feedback-reliability.md)。
 
 首次打开中央库会自动升级到 schema v6。升级前请停止所有旧进程并备份整个状态目录。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
 

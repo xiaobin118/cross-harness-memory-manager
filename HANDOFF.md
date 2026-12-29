@@ -1,4 +1,4 @@
-# 开发交接 · M6 本地 Agent 签名反馈
+# 开发交接 · M7 签名反馈与恢复
 
 ## 当前基线
 
@@ -66,4 +66,10 @@ M4 常规测试在 Windows x64、Rust 1.95.0 上通过 180 项，Ubuntu 24.04.2�
 
 [M6 验收 JSON](docs/compatibility-m6.json) 记录 Windows 197 项、Ubuntu 24.04.2（WSL2）196 项常规 Rust 测试。两端各另跑 1 项系统凭据测试、5 项 Node 测试与真实 DSH headless 宿主。两个并发接收进程共处理 1024 行，新增 512 条，重启后重复提交未新增记录，撤销一个授权后另一个仍保留 256 条有效观测。
 
-下一步优先验证长时间运行、接收进程在提交与确认之间意外退出时的重试，以及 Claude Code 和 Codex 的签名报告接入。当前没有安装常驻进程或个人钩子，未验证跨设备同步、掉电恢复或模型采纳。
+## M7 签名反馈与恢复
+
+`dev/feedback-reliability` 基于 M6 的 `528e5f1`，包含 M5 和 M6 的全部提交。验收基线 `main` 为 `63c12bf`。本分支仍使用 schema v6。首次打开现有 v6 库会补建绑定查询索引。旧版升级和回退注意事项见[集成评审](docs/feedback-reliability.md)。
+
+Windows 通过 202 项、Ubuntu 24.04.2（WSL2）通过 201 项常规 Rust 测试。两端各另跑 1 项真实系统凭据测试和 7 项 Node 测试。见[实测记录](docs/compatibility-m7.json)、[两分钟并发和中断验收](docs/agent-recovery.md)、[Claude Code 与 Codex 签名探针](docs/signed-hosts.md)。DSH 的正文加载与工具读取分别验证。Codex 仍只读，摘要观测不能作为手册加载证据。
+
+本轮覆盖回执丢失、单次提交断管和半帧退出。两端均用历史 CLI 演练了 v4、v5 升级至 v6，退回完整备份后旧版仍能继续采集。没有安装常驻进程或个人钩子。后续补充报告方自身突然退出后的待发送帧恢复，以及更长时间运行的内存和队列监测。

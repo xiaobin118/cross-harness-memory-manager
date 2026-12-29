@@ -4,6 +4,12 @@
 
 ## 本次实测
 
+M7 在同一版本的独立 Ubuntu 内核中加测了[签名工具读取](signed-hosts.md)。本轮纯软件模拟超时，最终使用 QEMU 8.2.2 的 KVM 加速，未连接网卡、宿主目录或持久磁盘。来宾包含 Bash、Node.js 24.15.0、经校验的 Claude Code 2.1.220 和 CHM Linux 发行版。运行 `sh /compat/linux-claude.sh /bin/claude /bin/chm` 后五组会话均通过。[实测 JSON](compatibility-m7.json) 中 `linux.claude` 来自该来宾，其他 Linux 项目在 Ubuntu WSL2 运行。
+
+打包来宾时保留 `scripts/compat/` 下的 `linux-claude.sh`、`common.mjs`、`claude.mjs` 和 `signed-feedback.mjs`。脚本使用 LF 换行。省略 CHM 二进制路径仍会执行下面的四组加载对照。
+
+## M4 的四组加载对照
+
 在本地 QEMU 8.2.2（TCG）启动独立的 Ubuntu `6.8.0-31-generic` x86_64 内核。宿主侧模拟器运行于 WSL2，来宾使用 BusyBox 临时内存盘、glibc 和 Node.js 24.15.0，无虚拟网卡、宿主共享目录或持久磁盘。测试覆盖 Linux 虚拟机，不代表裸机或完整桌面环境。
 
 本次从 `@anthropic-ai/claude-code-linux-x64@2.1.220` 提取的二进制与签名清单中的 SHA-256 相符。宿主 WSL 直接执行时被拒绝，来宾将 Node 可执行文件替代 Claude 时也被拒绝。来宾运行 `sh /compat/linux-claude.sh /bin/claude` 成功，首轮结果与 Windows 一致。
