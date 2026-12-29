@@ -55,6 +55,18 @@ impl SessionReport {
 pub struct EvidenceReceipt {
     pub session_ref: String,
     pub inserted: usize,
+    /// Signed submissions only. A session can span multiple sequence numbers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload_digest: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct EvidenceCapacity {
+    pub active: usize,
+    pub expired: usize,
+    pub limit: usize,
+    pub remaining: usize,
+    pub oldest_expires_at: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -234,6 +246,7 @@ impl SessionReport {
         Ok(EvidenceReceipt {
             session_ref,
             inserted,
+            payload_digest: None,
         })
     }
 }
@@ -259,6 +272,34 @@ impl<K> Store<'_, K> {
             None,
             |tx, scope, endpoints| history(tx, scope, session, &endpoints),
         )
+    }
+
+    /// Count retained observations without requiring current endpoints or ingress.
+    /// Stale and revoked observations still occupy slots until they expire.
+    pub fn evidence_capacity(&self, project: &str) -> Result<EvidenceCapacity> {
+        if project.trim().is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(self.db.query_row(
+            "WITH retained AS (
+                SELECT recorded_at, recorded_at > unixepoch()-?2 AS active
+                FROM load_evidence WHERE scope=?1
+             )
+             SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE NOT active),
+                    min(recorded_at) FILTER (WHERE active) + ?2
+             FROM retained",
+            params![project_scope(project), KEEP_SECONDS],
+            |row| {
+                let active = row.get(0)?;
+                Ok(EvidenceCapacity {
+                    active,
+                    expired: row.get(1)?,
+                    limit: PROJECT_LIMIT,
+                    remaining: PROJECT_LIMIT.saturating_sub(active),
+                    oldest_expires_at: row.get(2)?,
+                })
+            },
+        )?)
     }
 
     // Deletion must work even when roots or ingress are no longer accessible.

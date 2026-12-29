@@ -178,13 +178,16 @@ impl<K> Store<'_, K> {
         key(&public_key)?
             .verify_strict(&message, &signature)
             .map_err(|_| Error::AgentDenied)?;
-        let digest: [u8; 32] = Sha256::digest(&message).into();
+        let hash = Sha256::digest(&message);
+        let payload_digest = format!("{hash:x}");
+        let digest: [u8; 32] = hash.into();
         // A lost acknowledgement needs only the active grant and committed
         // cursor from one read snapshot. Ingress may be offline by now.
         let acknowledged = || -> Result<EvidenceReceipt> {
             Ok(EvidenceReceipt {
                 session_ref: payload.report.reference(&grant_scope, Some(id))?,
                 inserted: 0,
+                payload_digest: Some(payload_digest.clone()),
             })
         };
         if payload.sequence == last_seq && last_digest == Some(digest) {
@@ -214,7 +217,7 @@ impl<K> Store<'_, K> {
                 if agent.last_seq.checked_add(1) != Some(payload.sequence) {
                     return Err(Error::SequenceGap);
                 }
-                let receipt = payload
+                let mut receipt = payload
                     .report
                     .persist(tx, scope, &endpoints, Some(&agent))?;
                 if tx.execute(
@@ -225,6 +228,7 @@ impl<K> Store<'_, K> {
                 {
                     return Err(Error::SequenceGap);
                 }
+                receipt.payload_digest = Some(payload_digest.clone());
                 Ok(receipt)
             },
         )

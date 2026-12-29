@@ -10,7 +10,8 @@ pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextWarning};
 pub use diagnose::Diagnosis;
 pub use load_status::{
-    Agent, EvidenceReceipt, LoadEvidence, LoadStatus, SIGNED_LIMIT, SessionReport, StoredEvidence,
+    Agent, EvidenceCapacity, EvidenceReceipt, LoadEvidence, LoadStatus, SIGNED_LIMIT,
+    SessionReport, StoredEvidence,
 };
 pub use query::MemorySummary;
 

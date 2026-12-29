@@ -132,6 +132,27 @@ fn submit(f: &Fixture, input: &Value, success: bool) -> Value {
 }
 
 #[test]
+fn signed_receipts_identify_the_payload_even_when_the_session_repeats() {
+    use sha2::{Digest, Sha256};
+    let (f, root, report) = fixture();
+    let agent = Agent::grant(&f, &root, 44);
+    let first = agent.sign(1, &report);
+    let expected = Sha256::new()
+        .chain_update(b"chm-evidence-v1\n")
+        .chain_update(first["payload"].as_str().unwrap())
+        .finalize();
+    let receipt = submit(&f, &first, true);
+    assert_eq!(receipt["payload_digest"], hex(&expected));
+    let retry = submit(&f, &first, true);
+    assert_eq!(retry["payload_digest"], receipt["payload_digest"]);
+    assert_eq!(retry["inserted"], 0);
+    let next = submit(&f, &agent.sign(2, &report), true);
+    assert_eq!(next["session_ref"], receipt["session_ref"]);
+    assert_ne!(next["payload_digest"], receipt["payload_digest"]);
+    assert_eq!(next["inserted"], 0);
+}
+
+#[test]
 fn committed_retry_is_independent_of_ingress_availability() {
     let (f, root, report) = fixture();
     let agent = Agent::grant(&f, &root, 42);
@@ -303,7 +324,10 @@ fn unsigned_legacy_reports_never_gain_agent_credit() {
         .unwrap()
         .write_all(report.to_string().as_bytes())
         .unwrap();
-    assert!(child.wait_with_output().unwrap().status.success());
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let unsigned: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(unsigned["receipt"].get("payload_digest").is_none());
     let view = f.run(STATUS);
     assert_eq!(view["items"][0]["session_loaded"], "unknown");
     assert_eq!(view["items"][0]["authenticated_sessions"], 0);
@@ -331,6 +355,8 @@ fn concurrent_duplicate_submissions_commit_once_and_regrant_has_a_new_identity()
         let second = scope.spawn(write);
         let (x, y) = (first.join().unwrap(), second.join().unwrap());
         assert_eq!(x["session_ref"], y["session_ref"]);
+        assert!(x["payload_digest"].is_string());
+        assert_eq!(x["payload_digest"], y["payload_digest"]);
         assert_eq!(
             x["inserted"].as_u64().unwrap() + y["inserted"].as_u64().unwrap(),
             1
@@ -386,12 +412,19 @@ fn serving_recovers_after_oversized_input_and_rechecks_revocation_while_running(
     assert!(exchange(&"x".repeat(256 * 1024))["error"].is_string());
     assert!(exchange("{")["error"].is_string());
     let b1 = b.sign(1, &report).to_string();
-    assert_eq!(exchange(&b1)["receipt"]["inserted"], 1);
+    let first = exchange(&b1);
+    assert_eq!(first["receipt"]["inserted"], 1);
+    assert!(first["receipt"]["payload_digest"].is_string());
     assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 2);
     let revoked = f.run(&["agent", "revoke", "--project", "demo", "--agent", &a.id]);
     assert_eq!(revoked["agent"]["revoked"], true);
     assert!(exchange(&a.sign(2, &report).to_string())["error"].is_string());
-    assert_eq!(exchange(&b1)["receipt"]["inserted"], 0);
+    let retry = exchange(&b1);
+    assert_eq!(retry["receipt"]["inserted"], 0);
+    assert_eq!(
+        first["receipt"]["payload_digest"],
+        retry["receipt"]["payload_digest"]
+    );
     assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 1);
     let history = f.run(LIST);
     let rows = history["items"].as_array().unwrap();

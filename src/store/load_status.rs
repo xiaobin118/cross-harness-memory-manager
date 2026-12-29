@@ -8,7 +8,9 @@ use crate::{
     model::{Harness, project_scope},
     registry,
 };
-pub use history::{Agent, EvidenceReceipt, SIGNED_LIMIT, SessionReport, StoredEvidence};
+pub use history::{
+    Agent, EvidenceCapacity, EvidenceReceipt, SIGNED_LIMIT, SessionReport, StoredEvidence,
+};
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{

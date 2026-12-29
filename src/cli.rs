@@ -168,6 +168,11 @@ enum Evidence {
         #[arg(long, conflicts_with = "key_stdin")]
         project: String,
     },
+    /// Show project slot counts and the next expiry without listing observations.
+    Capacity {
+        #[arg(long)]
+        project: String,
+    },
     /// List unexpired observations, including stale revisions.
     List {
         #[arg(long)]
@@ -435,6 +440,9 @@ impl Cli {
                     Evidence::Record { project } => {
                         let report = SessionReport::read(std::io::stdin().lock())?;
                         self.print_result("receipt", store.record_evidence(project, report)?)
+                    }
+                    Evidence::Capacity { project } => {
+                        self.print_result("capacity", store.evidence_capacity(project)?)
                     }
                     Evidence::List { project, session } => {
                         self.print_result("items", store.evidence(project, session.as_deref())?)
