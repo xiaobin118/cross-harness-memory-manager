@@ -22,6 +22,7 @@ pub struct DecisionBatch {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Decision {
+    Track(crate::reconcile::Observation),
     Revise {
         body: BodyRef,
     },
@@ -144,6 +145,16 @@ impl DecisionBatch {
         let mut text = None;
         for decision in &self.decisions {
             match decision {
+                Decision::Track(observation) => {
+                    if let Some(body) = &observation.local {
+                        let snapshot = load(body)?;
+                        if snapshot.source_id != observation.source_id
+                            || snapshot.evidence.root_id != observation.root_id
+                        {
+                            return Err(Error::ScopeMismatch);
+                        }
+                    }
+                }
                 Decision::Revise { body } => {
                     let snapshot = load(body)?;
                     if body.indexable().is_some() {

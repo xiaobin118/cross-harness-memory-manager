@@ -125,7 +125,7 @@ fn unsupported_or_incomplete_schema_is_not_accepted() {
     let f = Fixture::new();
     let path = f.temp.path().join("core.db");
     let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch("PRAGMA user_version=2;").unwrap();
+    db.execute_batch("PRAGMA user_version=999;").unwrap();
     assert!(matches!(
         Store::open(&path, &f.vault),
         Err(chm::Error::DatabaseIncompatible)

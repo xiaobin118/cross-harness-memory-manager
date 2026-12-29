@@ -136,7 +136,7 @@ fn snapshot_error(err: std::io::Error) -> Error {
 
 pub struct Vault<K> {
     dir: PathBuf,
-    key_id: String,
+    key_id: Option<String>,
     keys: K,
 }
 
@@ -145,9 +145,19 @@ impl<K: KeyProvider> Vault<K> {
         validate_key_id(key_id)?;
         Ok(Self {
             dir: dir.to_owned(),
-            key_id: key_id.into(),
+            key_id: Some(key_id.into()),
             keys,
         })
+    }
+
+    /// An unconfigured CLI can work with ordinary memories without touching
+    /// the system keychain. Encrypted writes require explicit provisioning.
+    pub(crate) fn unconfigured(dir: PathBuf, keys: K) -> Self {
+        Self {
+            dir,
+            key_id: None,
+            keys,
+        }
     }
 
     pub fn put(&self, input: SnapshotInput) -> Result<BodyRef> {
@@ -176,11 +186,12 @@ impl<K: KeyProvider> Vault<K> {
         let id = format!("{:032x}", u128::from_be_bytes(random));
         if sensitive {
             let name = format!("sealed-{id}");
-            let key = self.keys.unlock(&self.key_id)?;
+            let key_id = self.key_id.as_deref().ok_or(Error::KeyUnavailable)?;
+            let key = self.keys.unlock(key_id)?;
             let cipher = XChaCha20Poly1305::new(key.bytes().into());
             let mut nonce = [0u8; 24];
             getrandom::fill(&mut nonce).map_err(|_| Error::RandomUnavailable)?;
-            let mut envelope = [FORMAT.as_slice(), self.key_id.as_bytes(), &nonce].concat();
+            let mut envelope = [FORMAT.as_slice(), key_id.as_bytes(), &nonce].concat();
             let aad = [name.as_bytes(), &envelope].concat();
             let encrypted = cipher
                 .encrypt(
@@ -246,6 +257,9 @@ impl<K: KeyProvider> Vault<K> {
                 let id = std::str::from_utf8(&raw[FORMAT.len()..key_end])
                     .map_err(|_| Error::AuthenticationFailed)?;
                 validate_key_id(id).map_err(|_| Error::AuthenticationFailed)?;
+                if self.key_id.is_none() {
+                    return Err(Error::KeyUnavailable);
+                }
                 let key = self.keys.unlock(id)?;
                 let cipher = XChaCha20Poly1305::new(key.bytes().into());
                 let aad = [name.as_bytes(), &raw[..HEADER]].concat();

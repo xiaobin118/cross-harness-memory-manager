@@ -8,7 +8,8 @@ use crate::model::{
 use crate::{Error, Result};
 use cap_std::fs::{Dir, Metadata};
 pub use claude::render;
-use std::collections::HashSet;
+pub(crate) use codex::SUMMARIES as CODEX_SUMMARIES;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Component, Path};
@@ -72,6 +73,19 @@ fn open_item(dir: &Dir, path: &Path) -> Result<File> {
     Ok(file)
 }
 
+// A second name may live outside the current project or under a mandatory
+// encryption policy. Never infer ordinary classification from just one alias.
+#[cfg(windows)]
+fn multiple_links(file: &File) -> io::Result<bool> {
+    Ok(winapi_util::file::information(file)?.number_of_links() > 1)
+}
+
+#[cfg(unix)]
+fn multiple_links(file: &File) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.nlink() > 1)
+}
+
 // Only used for a single scan or while comparing two open handles. Never
 // persist OS file numbers, which can be reused after a rename or deletion.
 #[cfg(windows)]
@@ -88,6 +102,17 @@ fn file_key(file: &File) -> io::Result<(u64, u64)> {
 }
 
 const RULE_VERSION: u32 = 1;
+
+/// All currently supported roles use whole UTF-8 Markdown. Keep the raw
+/// snapshot for byte preconditions, normalizing only CRLF for comparison.
+pub(crate) fn normalized(input: &SnapshotInput) -> Result<String> {
+    if input.evidence.rule_version != RULE_VERSION {
+        return Err(Error::InventoryOnly);
+    }
+    Ok(std::str::from_utf8(&input.bytes)
+        .map_err(|_| Error::InventoryOnly)?
+        .replace("\r\n", "\n"))
+}
 
 fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
     match harness {
@@ -107,23 +132,42 @@ fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
 }
 
 pub fn discover(root: &RegisteredRoot) -> Result<Vec<Descriptor>> {
-    discover_with(root, || {})
+    discover_with(root, Inventory::UniqueFiles, || {})
+}
+
+/// A hard link may sort before a tracked path. Checking for deletion requires
+/// every safe name, including names omitted from the deduplicated import.
+pub(crate) fn present_sources(root: &RegisteredRoot) -> Result<BTreeSet<String>> {
+    Ok(discover_with(root, Inventory::AllPaths, || {})?
+        .into_iter()
+        .map(|item| item.source_id().as_str().to_owned())
+        .collect())
+}
+
+#[derive(Clone, Copy)]
+enum Inventory {
+    UniqueFiles,
+    AllPaths,
 }
 
 fn discover_with(
     root: &RegisteredRoot,
+    inventory: Inventory,
     mut after_enumeration: impl FnMut(),
 ) -> Result<Vec<Descriptor>> {
-    retry(|| match discover_once(root, &mut after_enumeration) {
-        // A directory changed under us. Do not report a partial inventory or
-        // treat an editor's temporary filename as a confirmed deletion.
-        Err(Error::Missing) => Err(Error::Unstable),
-        result => result,
-    })
+    retry(
+        || match discover_once(root, inventory, &mut after_enumeration) {
+            // A directory changed under us. Do not report a partial inventory or
+            // treat an editor's temporary filename as a confirmed deletion.
+            Err(Error::Missing) => Err(Error::Unstable),
+            result => result,
+        },
+    )
 }
 
 fn discover_once(
     root: &RegisteredRoot,
+    inventory: Inventory,
     after_enumeration: &mut impl FnMut(),
 ) -> Result<Vec<Descriptor>> {
     let dir = open_root(root)?;
@@ -132,7 +176,7 @@ fn discover_once(
         let path = std::path::PathBuf::from(entry.map_err(item_error)?.file_name());
         let meta = checked_metadata(&dir, &path)?;
         if meta.is_dir() {
-            if root.harness == Harness::Codex && path == Path::new(codex::SUMMARIES) {
+            if root.harness == Harness::Codex && path == Path::new(CODEX_SUMMARIES) {
                 for file in dir.read_dir(&path).map_err(item_error)? {
                     let child = path.join(file.map_err(item_error)?.file_name());
                     if checked_metadata(&dir, &child)?.is_file() {
@@ -151,7 +195,8 @@ fn discover_once(
     let mut seen = HashSet::new();
     let mut items = Vec::new();
     for path in paths {
-        if seen.insert(inventory_key(&dir, &path)?) {
+        let key = inventory_key(&dir, &path)?;
+        if matches!(inventory, Inventory::AllPaths) || seen.insert(key) {
             let role = resource_role(root.harness, &path);
             items.push(Descriptor::new(root, path, role)?);
         }
@@ -205,6 +250,7 @@ fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<Snapsho
     let role = item.role.ok_or(Error::InventoryOnly)?;
     let dir = open_root(&item.root)?;
     let handle = open_item(&dir, item.path())?;
+    let linked = multiple_links(&handle)?;
     let before = handle.metadata()?;
     let mut bytes = Vec::new();
     (&handle)
@@ -232,7 +278,7 @@ fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<Snapsho
             role,
         },
         bytes,
-        false,
+        linked || multiple_links(&current)?,
     )
 }
 
@@ -253,7 +299,7 @@ mod tests {
         fs::write(&saving, b"new").unwrap();
         let root = RegisteredRoot::new(Harness::Dsh, "demo", temp.path()).unwrap();
         let mut scans = 0;
-        let items = discover_with(&root, || {
+        let items = discover_with(&root, Inventory::UniqueFiles, || {
             scans += 1;
             if scans == 1 {
                 fs::rename(&saving, &path).unwrap();

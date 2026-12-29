@@ -1,6 +1,7 @@
 pub mod adapter;
 pub mod keys;
 pub mod model;
+pub mod reconcile;
 pub mod registry;
 pub mod store;
 pub mod vault;

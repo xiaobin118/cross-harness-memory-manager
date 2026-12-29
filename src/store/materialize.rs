@@ -14,6 +14,7 @@ pub(super) fn apply(
     let Receipt { version, position } = receipt;
     for decision in &batch.decisions {
         match decision {
+            Decision::Track(observation) => observation.apply(tx, memory, receipt)?,
             Decision::Revise { body } => {
                 if body.indexable().is_some() != index_text.is_some() {
                     return Err(Error::InvalidInput);

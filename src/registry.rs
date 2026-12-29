@@ -1,7 +1,9 @@
 //! Local endpoint metadata only. No memory bodies or content hashes are persisted.
-use crate::model::RegisteredRoot;
+use crate::adapter::CODEX_SUMMARIES;
+use crate::model::{Harness, RegisteredRoot};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -15,6 +17,28 @@ pub struct Registry {
     pub roots: Vec<RegisteredRoot>,
 }
 
+/// Check the full registry before filtering by project. RegisteredRoot::new
+/// canonicalizes the paths, so an offline root still reserves its directories.
+/// The ordinary adapters read immediate children only. Codex also reads the
+/// rollout directory, where a second adapter could bypass mandatory sealing.
+pub fn validate_roots(roots: &[RegisteredRoot]) -> Result<()> {
+    let mut protected = HashSet::new();
+    for root in roots {
+        root.validate_identity()?;
+        if root.harness() == Harness::Codex {
+            protected.insert(root.path().to_owned());
+            protected.insert(root.path().join(CODEX_SUMMARIES));
+        }
+    }
+    if roots
+        .iter()
+        .any(|root| root.harness() != Harness::Codex && protected.contains(root.path()))
+    {
+        return Err(Error::ScopeMismatch);
+    }
+    Ok(())
+}
+
 pub fn list(state: &Path) -> Result<Registry> {
     match File::open(state.join("roots.json")) {
         Ok(file) => {
@@ -22,9 +46,7 @@ pub fn list(state: &Path) -> Result<Registry> {
             if registry.schema_version != SCHEMA_VERSION {
                 return Err(Error::InvalidInput);
             }
-            for root in &registry.roots {
-                root.validate_identity()?;
-            }
+            validate_roots(&registry.roots)?;
             Ok(registry)
         }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Registry {
@@ -50,6 +72,7 @@ pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
         return Ok(existing.clone());
     }
     registry.roots.push(root.clone());
+    validate_roots(&registry.roots)?;
     let mut tmp = NamedTempFile::new_in(state)?;
     serde_json::to_writer_pretty(&mut tmp, &registry)?;
     tmp.as_file().sync_all()?;

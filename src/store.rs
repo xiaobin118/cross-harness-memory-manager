@@ -1,16 +1,18 @@
 //! Append-only central log and transactional, rebuildable read models.
 mod event;
 mod materialize;
+mod query;
+pub use query::MemorySummary;
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};
 
-use crate::{Error, Result, keys::KeyProvider, model::project_scope, vault::Vault};
+use crate::{Error, Result, keys::KeyProvider, vault::Vault};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use std::{path::Path, time::Duration};
 
 pub struct Store<'a, K> {
-    db: Connection,
-    vault: &'a Vault<K>,
+    pub(crate) db: Connection,
+    pub(crate) vault: &'a Vault<K>,
 }
 
 const SCHEMA: &str = include_str!("../migrations/001_core.sql");
@@ -27,17 +29,20 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA synchronous=FULL;",
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
-            0 => {
-                tx.execute_batch(SCHEMA)?;
-                tx.pragma_update(None, "user_version", 1)?;
-            }
-            1 => {}
-            _ => return Err(Error::DatabaseIncompatible),
+        let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
+        if !(0..=2).contains(&version) {
+            return Err(Error::DatabaseIncompatible);
+        }
+        if version == 0 {
+            tx.execute_batch(SCHEMA)?;
         }
         // Check the actual virtual table even when opening an existing database.
         tx.prepare("SELECT rowid FROM memory_fts WHERE memory_fts MATCH ?1 LIMIT 1")
             .map_err(|_| Error::DatabaseIncompatible)?;
+        if version < 2 {
+            tx.execute_batch(include_str!("../migrations/002_observations.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
+        }
         tx.commit()?;
         Ok(Self { db, vault })
     }
@@ -122,16 +127,11 @@ impl<'a, K: KeyProvider> Store<'a, K> {
 
     /// A literal FTS phrase, never a caller-provided MATCH expression.
     pub fn search(&self, project: &str, query: &str) -> Result<Vec<String>> {
-        if query.trim().is_empty() || query.contains('\0') {
-            return Err(Error::InvalidInput);
-        }
-        let phrase = format!("\"{}\"", query.replace('"', "\"\""));
-        let mut stmt = self.db.prepare(
-            "SELECT memory_id FROM memory_fts WHERE scope=?1 AND memory_fts MATCH ?2
-             ORDER BY rank,memory_id",
-        )?;
-        let rows = stmt.query_map(params![project_scope(project), phrase], |r| r.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(self
+            .search_summaries(project, query)?
+            .into_iter()
+            .map(|m| m.memory_id)
+            .collect())
     }
 
     /// Rebuild only SQLite views. No filesystem reads, key lookups, watcher
@@ -141,8 +141,8 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
-            "DELETE FROM operations; DELETE FROM plans; DELETE FROM conflicts;
-                          DELETE FROM bindings; DELETE FROM revisions; DELETE FROM memory_fts;
+            "DELETE FROM operations; DELETE FROM plans; DELETE FROM bindings;
+                          DELETE FROM conflicts; DELETE FROM revisions; DELETE FROM memory_fts;
                           DELETE FROM consumer_cursors;",
         )?;
         {

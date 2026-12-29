@@ -105,6 +105,10 @@ impl SourceId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn stored(id: String) -> Self {
+        Self(id)
+    }
 }
 
 /// A project namespace for comparisons, never an authorization grant.

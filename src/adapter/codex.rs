@@ -1,6 +1,6 @@
 use std::path::Path;
 
-pub(super) const SUMMARIES: &str = "rollout_summaries";
+pub(crate) const SUMMARIES: &str = "rollout_summaries";
 
 pub(super) fn is_artifact(path: &Path) -> bool {
     matches!(

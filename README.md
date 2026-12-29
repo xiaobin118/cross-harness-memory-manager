@@ -2,7 +2,7 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已实现任务 1–3。** Rust 库可发现和稳定读取三种来源的样本，保存普通与加密快照，并将版本决定提交到 SQLite。CLI 目前提供 `chm memory root add` 与 `chm memory root list`。参见[适配器支持矩阵](docs/adapter-support.md)。扫描、检索和回写命令将在后续任务接入。
+**当前分支已实现任务 1–4。** CLI 可以登记根目录、扫描本地编辑、记录冲突并按项目查询版本。人工裁决、文件回写和离线恢复仍待接入。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
@@ -13,6 +13,23 @@
 3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
 
 后续开发可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
+
+## 本地扫描和检索
+
+将 `ROOT` 和 `STATE` 换成相互独立的临时目录。在 `ROOT` 中写一个普通 UTF-8 文件 `topic.md`，正文包含 `orchard`。从 scan 输出读取 `memory_id` 作为 `MEM`。
+
+```sh
+chm --state-dir STATE --json memory root add --harness dsh --project demo --path ROOT
+chm --state-dir STATE --json memory root list
+chm --state-dir STATE --json memory scan --project demo
+chm --state-dir STATE --json memory list --project demo
+chm --state-dir STATE --json memory show MEM
+chm --state-dir STATE --json memory search orchard --project demo
+```
+
+同一来源先后写入 A、B、A 时依次产生三个版本。重复扫描跳过未变字节。三方比较只归一化 CRLF，绑定仍保留端点的原始字节引用。中央单方更新产生 `projection` 候选，双方分歧产生 `conflict`，文件缺失记录 `missing`，已知文件变成不可解析格式时记录 `review`。扫描不写回文件。未识别的新文件只进入适配器清单。一次扫描按来源分别提交，中途出错可重新扫描。
+
+Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。多硬链接文件按敏感内容处理。CLI 从状态目录的 `key-id` 读取已配置的系统密钥标识，文件中不放密钥本身。尚无密钥初始化命令，未配置时敏感写入返回 `key-unavailable`。Codex 测试使用库接口与合成密钥。查询命令只打印元数据，项目范围用摘要表示。
 
 ## 快照库与验证边界
 
@@ -28,7 +45,7 @@
 
 只有 `Revise` 推进正文版本。观察、冲突和投影确认可以单独推进日志位置。每条采集流从 1 起连续确认，序号有缺口时调用方应保留待投递事件。提交前核对快照与登记项目，旧版无项目证据的快照仍可读，重新采集后才可导入。
 
-为了在快照目录离线时重建全文索引，事件表保留普通版本的索引文本。敏感版本不保存索引文本，替代旧版本后从当前搜索移除，既有普通历史仍保留。登记项目限定检索范围，不能代替用户授权。任务 3 只提供存储接口，冲突判定和离线投递尚未接入。
+为了在快照目录离线时重建全文索引，事件表保留普通版本的索引文本。敏感版本不保存索引文本，替代旧版本后从当前搜索移除，既有普通历史仍保留。登记项目限定检索范围，不能代替用户授权。[第二个中央库迁移](migrations/002_observations.sql) 分开记录共同基线和最后处理的端点状态。正文版本相同的两次观察还要校验来源位置，防止过期扫描覆盖新决定。
 
 ```sh
 cargo +stable test --locked --test events --test event_transactions --test event_privacy
