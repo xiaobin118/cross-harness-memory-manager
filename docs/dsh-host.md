@@ -8,9 +8,18 @@ Windows x64 和 Ubuntu 24.04.2 x86_64（WSL2）使用 Node.js 24.15.0、[官方 
 | 相关性注入开启，查询 caching | 是 | 是 | 否 | 1 |
 | 相关性注入关闭，调用 memory_read | 是 | 否 | 是 | 2 |
 
-每组均在临时 HOME 和新项目生成随机索引与正文标记，核对发往 `/chat/completions` 的请求包含当前提示。工具成功需在下一次请求的 `role=tool` 消息中同时找到调用 ID 和正文标记。三个进程都正常返回，两个文件字节未变化。只验证这套 headless 配置，未测试 Web、Desktop、插件自动安装、模型自主选择工具或采纳记忆。
+三组共享一个临时项目的随机索引与正文标记，每组使用独立的 HOME、配置、进程和随机提示。探针核对发往 `/chat/completions` 的请求包含当前提示。工具成功需在下一次请求的 `role=tool` 消息中同时找到调用 ID 和正文标记。三个进程都正常返回，且每次会话后均检查两个文件字节未变。只验证这套 headless 配置，未测试 Web、Desktop、插件自动安装、模型自主选择工具或采纳记忆。
 
-传入 CHM 时，探针单独登记并扫描同一个项目的合成文件，检查 `load-status` 初始为未知，再向 `--evidence-stdin` 提交对应版本和绑定的观测。仅首轮 topic 正文触发 `session-loaded`，只有工具结果含正文才触发 `tool-read`。索引本身不构成 topic 已加载证据。该测试使用 DSH 只读来源，不执行 CHM 发布。
+## M5 自动反馈
+
+传入 CHM 可执行文件后，探针自动完成以下步骤。每个 CHM 命令均启动新进程，所有命令使用同一临时状态目录。
+
+1. 在会话前登记并扫描项目，固定唯一 topic 的记忆 ID、来源 ID、版本和绑定位置。每个会话结束后检查文件并重扫，若定位信息已变则停止。
+2. 未挂载插件时记录数保持为零。相关性注入组先用 `load-status --evidence-stdin` 验证一次性报告不会写入历史，再用 `memory evidence record` 提交 `session-loaded`。工具组只提交 `tool-read`。仅出现索引不会给 topic 记入加载证据。
+3. 探针为每次调用宿主生成独立随机 UUID，标注来源为 `dsh-headless`。重复投递同一报告时新增记录数须为零。按 `session_ref` 查询 `memory evidence list` 时各有一条观测。合并查看 `memory load-status` 时两列均为 `reported`，不能据此认定两种行为来自同一会话。
+4. 三个会话均完成后，探针修改临时 topic 并重扫。身份保持不变，版本升至 2。两个旧观测仍可查，`current` 均为假，新版本的两项状态均为 `unknown`。
+
+该联调只在探针运行期间采集反馈。CHM 对 DSH 保持只读，不发布文件。探针生成的关联 ID 不代表宿主原生会话标识，来源标签不提供身份认证。临时状态随探针退出清理。
 
 ## 复现
 
@@ -58,6 +67,6 @@ cargo +stable build --locked
 node scripts/compat/dsh-host.mjs ../dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js ../dsh-probe-source target/debug/chm.exe
 ```
 
-Windows 需要允许 DSH 在自己的临时 profiles 目录建立模块链接。Linux 使用本地构建的 `target/debug/chm`。省略最后的 CHM 路径只测试宿主，`loadStatusVerified` 将为 `null`。通过判定要求进程退出码为 0 和 `passed: true`，联调另需 `loadStatusVerified: true`。
+Windows 需要允许 DSH 在自己的临时 profiles 目录建立模块链接。Linux 使用本地构建的 `target/debug/chm`。省略最后的 CHM 路径只测试宿主，`loadStatusVerified` 和 `feedback` 均为 `null`。通过判定要求进程退出码为 0 和 `passed: true`。联调另需 `loadStatusVerified: true`，并确认 `feedback` 中有两个带证据的会话、两条观测，`retryDeduplicated` 和 `revisionInvalidated` 均为真。
 
 探针只拷贝校验过的五个上游模块，在一次性 profile 内生成最小包清单并用启动参数挂载。自动提取、会话标题模型与遥测均关闭，模型地址和占位密钥由探针设置。使用受信任的 CLI 和干净的测试机，回环代理并非操作系统级网络隔离。脚本不输出标记、正文或个人路径。

@@ -46,8 +46,10 @@ function answer(res, model, requestRead) {
   res.end('data: [DONE]\n\n');
 }
 
-async function checkStatus(chm, {dir,env,project}, root, observed) {
-  stage = 'load-status';
+// All CHM calls start new processes sharing exactly one temporary registry.
+// Pin the revision before starting any host, so a later edit cannot earn credit.
+async function track(chm, {dir,env,project}, root) {
+  stage = 'register';
   const state = join(dir,'state');
   async function cli(args, input = '') {
     const result = await run(chm,['--state-dir',state,'--json','memory',...args],{env,cwd:project,input});
@@ -56,37 +58,96 @@ async function checkStatus(chm, {dir,env,project}, root, observed) {
   }
   await cli(['root','add','--harness','dsh','--project','demo','--path',root]);
   await cli(['scan']);
-  const args = ['load-status','--project','demo'];
-  const {items} = await cli(args);
-  assert.equal(items.length,1);
-  const {memory_id,source_id,version,binding_position,session_loaded,tool_read} = items[0];
-  assert.equal(session_loaded,'unknown');
-  assert.equal(tool_read,'unknown');
-  const observations = [];
-  if (observed.topicLoaded) observations.push({memory_id,source_id,version,binding_position,kind:'session-loaded'});
-  if (observed.toolRead) observations.push({memory_id,source_id,version,binding_position,kind:'tool-read'});
-  if (!observations.length) return;
-  const result = await cli([...args,'--evidence-stdin'],JSON.stringify({schema_version:1,observations}));
-  assert.equal(result.items.length,1);
-  assert.equal(result.items[0].session_loaded,observed.topicLoaded ? 'reported' : 'unknown');
-  assert.equal(result.items[0].tool_read,observed.toolRead ? 'reported' : 'unknown');
+  const sessions = new Map();
+  const producer = 'dsh-headless';
+  async function history(...filter) {
+    return (await cli(['evidence','list','--project','demo',...filter])).items;
+  }
+  async function status(kinds, transient) {
+    const args = ['load-status','--project','demo'];
+    if (transient) args.push('--evidence-stdin');
+    const {items} = await cli(args,transient);
+    assert.equal(items.length,1);
+    const item = items[0];
+    assert.equal(item.harness,'dsh');
+    assert.equal(item.accepts_evidence,true);
+    assert.equal(item.file_published,'unknown');
+    assert.equal(item.recorded_sessions,transient ? 0 : kinds.size);
+    assert.equal(item.session_loaded,kinds.has('session-loaded') ? 'reported' : 'unknown');
+    assert.equal(item.tool_read,kinds.has('tool-read') ? 'reported' : 'unknown');
+    const {memory_id,source_id,version,binding_position} = item;
+    return {memory_id,source_id,version,binding_position};
+  }
+  const pinned = await status(sessions);
+  assert.equal(pinned.version,1);
+  async function record(session_id, observed) {
+    stage = 'evidence-check';
+    await cli(['scan']);
+    assert.deepEqual(await status(sessions),pinned);
+    const observations = [];
+    if (observed.topicLoaded) observations.push({...pinned,kind:'session-loaded'});
+    if (observed.toolRead) observations.push({...pinned,kind:'tool-read'});
+    if (!observations.length) {
+      assert.deepEqual(await history(),[]);
+      return;
+    }
+    assert.equal(observations.length,1);
+    const {kind} = observations[0];
+    // M4's transient report must not write a durable row.
+    if (!sessions.size) {
+      await status(new Set([kind]),JSON.stringify({schema_version:1,observations}));
+      assert.deepEqual(await history(),[]);
+      await status(sessions);
+    }
+    stage = 'evidence-record';
+    const args = ['evidence','record','--project','demo'];
+    const input = JSON.stringify({schema_version:1,producer,session_id,observations});
+    const {receipt} = await cli(args,input);
+    assert.equal(receipt.inserted,1);
+    assert.match(receipt.session_ref,/^[0-9a-f]{64}$/);
+    assert(!JSON.stringify(receipt).includes(session_id));
+    const retry = await cli(args,input);
+    assert.equal(retry.receipt.inserted,0);
+    assert.equal(retry.receipt.session_ref,receipt.session_ref);
+    sessions.set(kind,receipt.session_ref);
+    stage = 'evidence-list';
+    const rows = await history('--session',receipt.session_ref);
+    assert.equal(rows.length,1);
+    const expected = {...pinned,kind,producer,session_ref:receipt.session_ref,current:true};
+    for (const [field,value] of Object.entries(expected)) assert.equal(rows[0][field],value);
+    assert(!JSON.stringify(rows).includes(session_id));
+    assert.equal((await history()).length,sessions.size);
+    assert.deepEqual(await status(sessions),pinned);
+  }
+  async function revise() {
+    stage = 'evidence-revision';
+    assert.equal(new Set(sessions.values()).size,2);
+    await writeFile(join(root,'caching.md'),'CHM_REVISED_' + randomUUID());
+    await cli(['scan']);
+    const next = await status(new Set());
+    assert.equal(next.memory_id,pinned.memory_id);
+    assert.equal(next.source_id,pinned.source_id);
+    assert.equal(next.version,2);
+    assert.notEqual(next.binding_position,pinned.binding_position);
+    const previous = await history();
+    assert.equal(previous.length,2);
+    assert(previous.every(row => row.version === 1 && row.current === false));
+    return {sessions:sessions.size,observations:previous.length,retryDeduplicated:true,
+      revisionInvalidated:true};
+  }
+  return {record,revise};
 }
 
-async function probe(cli, source, chm, mode) {
+async function probe(cli, source, fixture, mode) {
   const active = mode !== 'disabled';
   const relevance = mode === 'relevant';
   const read = mode === 'read';
-  return isolated('dsh-host', async paths => {
-    const {dir,project,env} = paths;
+  return isolated('dsh-host', async ({dir,env}) => {
+    const {project,root,index,topic,files} = fixture;
+    const session = randomUUID();
     stage = 'source';
     if (active) await stagePlugin(env,source);
-    const root = join(project,'.dsh','memory');
-    await mkdir(root,{recursive:true});
     const prompt = 'caching ' + randomUUID();
-    const index = 'CHM_INDEX_' + randomUUID();
-    const topic = 'CHM_TOPIC_' + randomUUID();
-    const files = [['caching.md',topic],['MEMORY.md','- [Caching](caching.md) '+index]];
-    for (const [name,text] of files) await writeFile(join(root,name),text);
     const observed = {indexLoaded:false,topicLoaded:false,toolRead:false};
     let requests = 0;
     await modelServer((req,res,raw) => {
@@ -102,8 +163,9 @@ async function probe(cli, source, chm, mode) {
         assert(!messages.some(m => m.role === 'tool'));
       } else {
         assert(read && requests === 2);
-        observed.toolRead = messages.some(m => m.role === 'tool' &&
-          m.tool_call_id === 'call_a' && contains(m,topic));
+        const tools = messages.filter(m => m.role === 'tool' && m.tool_call_id === 'call_a');
+        assert.equal(tools.length,1);
+        observed.toolRead = contains(tools[0],topic);
       }
       answer(res,model,read && requests === 1);
     }, async base => {
@@ -128,7 +190,7 @@ async function probe(cli, source, chm, mode) {
     assert.equal(requests,read ? 2 : 1);
     assert.deepEqual(observed,{indexLoaded:active,topicLoaded:relevance,toolRead:read});
     for (const [name,text] of files) assert.equal(await readFile(join(root,name),'utf8'),text);
-    if (chm) await checkStatus(chm,paths,root,observed);
+    await fixture.tracker?.record(session,observed);
     return {...observed,requests,filesUnchanged:true};
   });
 }
@@ -141,8 +203,20 @@ try {
   const host = JSON.parse(await readFile(resolve(cli,'../../package.json'),'utf8'));
   assert.equal(host.name,'@deepseek-ai/dsh');
   assert.equal(host.version,'0.1.0-rc.8');
-  const result = {};
-  for (const mode of ['disabled','relevant','read']) result[mode] = await probe(cli,source,chm,mode);
+  const result = await isolated('dsh-project', async paths => {
+    stage = 'fixture';
+    const root = join(paths.project,'.dsh','memory');
+    await mkdir(root,{recursive:true});
+    const index = 'CHM_INDEX_' + randomUUID();
+    const topic = 'CHM_TOPIC_' + randomUUID();
+    const files = [['caching.md',topic],['MEMORY.md','- [Caching](caching.md) '+index]];
+    for (const [name,text] of files) await writeFile(join(root,name),text,{flag:'wx'});
+    const tracker = chm && await track(chm,paths,root);
+    const fixture = {project:paths.project,root,index,topic,files,tracker};
+    const modes = {};
+    for (const mode of ['disabled','relevant','read']) modes[mode] = await probe(cli,source,fixture,mode);
+    return {...modes,feedback:tracker ? await tracker.revise() : null};
+  });
   console.log(JSON.stringify({harness:'dsh',version:host.version,commit,node:process.version,
     profile:'headless',...result,loadStatusVerified:chm ? true : null,passed:true}));
 } catch {
