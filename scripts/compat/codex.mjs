@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
+import { parseArgs } from "node:util";
 import { isolated, modelServer, run } from "./common.mjs";
+import { prepareFeedback } from "./signed-feedback.mjs";
 
 function defaultCli() {
   // Node cannot launch npm's Windows .cmd shim without a shell.
@@ -22,11 +24,6 @@ function defaultCli() {
   }
   return "codex";
 }
-
-const cli = process.argv[2] ?? defaultCli();
-const launch = (args, opts) => cli.endsWith(".js")
-  ? run(process.execPath, [cli, ...args], opts)
-  : run(cli, args, opts);
 
 function config(url, useMemories) {
   return `model = "gpt-5.4"
@@ -85,8 +82,11 @@ function finish(res) {
   res.end();
 }
 
-async function probe(enabled) {
-  return isolated("codex", async ({ home, project, env }) => {
+async function probe(cli, enabled, chm) {
+  const launch = (args, opts) => cli.endsWith(".js")
+    ? run(process.execPath, [cli, ...args], opts)
+    : run(cli, args, opts);
+  return isolated("codex", async ({ dir, home, project, env }) => {
     const codex = join(home, ".codex");
     const memory = join(codex, "memories");
     await mkdir(memory, { recursive: true });
@@ -95,6 +95,7 @@ async function probe(enabled) {
     const handbook = "CHM-BOOK-" + randomUUID();
     const files = [[join(memory, "memory_summary.md"), summary], [join(memory, "MEMORY.md"), handbook]];
     for (const [path, value] of files) await writeFile(path, value, { flag: "wx" });
+    const submit = chm && await prepareFeedback(chm, {dir, project, env}, memory, "codex");
     const options = { env: { ...env, CODEX_HOME: codex }, cwd: project };
     const info = await launch(["--version"], options);
     const version = info.stdout.trim().match(/^codex-cli (\d+\.\d+\.\d+)$/)?.[1];
@@ -139,18 +140,20 @@ async function probe(enabled) {
       for (const [path, value] of files) {
         if (await readFile(path, "utf8") !== value) files_unchanged = false;
       }
-      return { id, version, evidence: {
-        summary_loaded, summary_in_developer, handbook_loaded, files_unchanged,
-      } };
+      const evidence = { summary_loaded, summary_in_developer, handbook_loaded, files_unchanged };
+      if (submit) evidence.feedback = await submit(evidence);
+      return { id, version, evidence };
     });
   });
 }
 
 try {
-  if (process.argv[2] && !isAbsolute(cli)) throw new Error("path");
-  const defaults = await probe();
-  const control = await probe(false);
-  const enabled = await probe(true);
+  const {positionals, values:{chm}} = parseArgs({options:{chm:{type:"string"}}, allowPositionals:true});
+  const cli = positionals[0] ?? defaultCli();
+  if (positionals.length > 1 || (positionals.length && !isAbsolute(cli)) || chm === "") throw new Error("path");
+  const defaults = await probe(cli);
+  const control = await probe(cli, false);
+  const enabled = await probe(cli, true, chm);
   const sessions = [defaults, control, enabled];
   const distinct_sessions = new Set(sessions.map(s => s.id)).size === sessions.length;
   // Defaults may change with the installation. Require the explicit on/off contrast.

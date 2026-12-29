@@ -1,13 +1,13 @@
 // Run against a local Claude Code binary, never a hosted model.
-// Only marker presence in the first matching Messages request is reported.
+// With --chm, also verify a separate session with one fixed Read call.
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {release} from 'node:os';
 import {dirname, isAbsolute, join} from 'node:path';
+import {parseArgs} from 'node:util';
 import {isolated, modelServer, run} from './common.mjs';
-
-const [exe, bash] = process.argv.slice(2);
+import {prepareFeedback, readId, verifiedRead} from './signed-feedback.mjs';
 
 // A temporary home does not isolate macOS Keychain or managed instructions.
 // WSL can also inherit Windows policies beyond the Linux filesystem.
@@ -34,13 +34,14 @@ async function checkHost() {
   });
 }
 
-function respond(res, request) {
+function respond(res, request, readPath) {
   const message = {
     id: 'msg_local', type: 'message', role: 'assistant', model: request.model,
     content: [], stop_reason: null, stop_sequence: null,
     usage: {input_tokens: 4, output_tokens: 0},
   };
   if (!request.stream) {
+    if (readPath) throw Error('stream');
     res.writeHead(200, {'content-type': 'application/json'});
     return res.end(JSON.stringify({...message, content: [{type: 'text', text: 'OK'}], stop_reason: 'end_turn'}));
   }
@@ -49,15 +50,19 @@ function respond(res, request) {
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({type, ...payload}) + '\n\n');
   }
   send('message_start', {message});
-  send('content_block_start', {index: 0, content_block: {type: 'text', text: ''}});
-  send('content_block_delta', {index: 0, delta: {type: 'text_delta', text: 'OK'}});
+  const content_block = readPath ? {type:'tool_use', id:readId, name:'Read', input:{}}
+    : {type:'text', text:''};
+  const delta = readPath ? {type:'input_json_delta', partial_json:JSON.stringify({file_path:readPath})}
+    : {type:'text_delta', text:'OK'};
+  send('content_block_start', {index: 0, content_block});
+  send('content_block_delta', {index: 0, delta});
   send('content_block_stop', {index: 0});
-  send('message_delta', {delta: {stop_reason: 'end_turn', stop_sequence: null}, usage: {output_tokens: 1}});
+  send('message_delta', {delta: {stop_reason: readPath ? 'tool_use' : 'end_turn', stop_sequence: null}, usage: {output_tokens: 1}});
   send('message_stop');
   res.end();
 }
 
-async function probe(mode, withIndex = true) {
+async function probe(exe, bash, mode, withIndex = true, chm) {
   return isolated('claude', async ({dir, project, env}) => {
     // Do not import instructions from directories above the temporary project.
     for (let parent = dirname(project); ; parent = dirname(parent)) {
@@ -76,6 +81,8 @@ async function probe(mode, withIndex = true) {
     ];
     if (withIndex) files.push(['MEMORY.md', '- [Project note](shared.md) ' + index + '\n']);
     for (const [name, text] of files) await writeFile(join(memory, name), text, {flag: 'wx'});
+    const readPath = join(memory, 'shared.md');
+    const submit = chm && await prepareFeedback(chm, {dir, project, env}, memory, 'claude');
     const settings = {autoMemoryDirectory: memory, disableAllHooks: true, enabledPlugins: {}};
     if (mode !== 'default') settings.autoMemoryEnabled = mode === 'enabled';
     await writeFile(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(settings));
@@ -87,8 +94,13 @@ async function probe(mode, withIndex = true) {
       }
       const request = JSON.parse(body);
       if (JSON.stringify(request.messages ?? []).includes(prompt)) {
+        if (submit && matches.length === 1) {
+          matches.push({tool_read:verifiedRead(request.messages, readPath, files[0][1])});
+          return respond(res, request);
+        }
         const context = JSON.stringify([request.system, request.messages]);
         matches.push({index_loaded: context.includes(index), topic_loaded: context.includes(topic)});
+        if (submit && matches.length === 1) return respond(res, request, readPath);
       }
       respond(res, request);
     }, async base => {
@@ -102,37 +114,44 @@ async function probe(mode, withIndex = true) {
       };
       if (bash) child.CLAUDE_CODE_GIT_BASH_PATH = bash;
       if (mode !== 'default') child.CLAUDE_CODE_DISABLE_AUTO_MEMORY = mode === 'enabled' ? '0' : '1';
-      const options = {cwd: project, env: child};
+      // The offline Linux acceptance guest can be CPU-emulated.
+      const options = {cwd: project, env: child, timeout: process.platform === 'linux' ? 180000 : 60000};
       const info = await run(exe, ['--version'], options);
       const version = info.stdout.match(/^\d+\.\d+\.\d+/)?.[0];
       if (info.code !== 0 || !version) throw Error('version');
       const args = [
         '-p', prompt, '--model', 'claude-sonnet-4-6', '--no-session-persistence', '--output-format', 'json',
         '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-        '--disable-slash-commands', '--tools', '', '--permission-mode', 'dontAsk',
+        '--disable-slash-commands', '--permission-mode', 'dontAsk',
+        ...(submit ? ['--tools','Read','--allowedTools','Read'] : ['--tools','']),
       ];
       const result = await run(exe, args, options);
-      if (result.code !== 0 || matches.length !== 1) throw Error('session');
+      if (result.code !== 0 || matches.length !== (submit ? 2 : 1)) throw Error('session');
       const turn = JSON.parse(result.stdout);
       if (!turn.session_id || turn.is_error || turn.result !== 'OK') throw Error('turn');
       let files_unchanged = withIndex === existsSync(join(memory, 'MEMORY.md'));
       for (const [name, text] of files) {
         if ((await readFile(join(memory, name), 'utf8')) !== text) files_unchanged = false;
       }
-      return {version, id: turn.session_id, evidence: {...matches[0], files_unchanged}};
+      const evidence = {...matches[0], ...matches[1], files_unchanged};
+      if (submit) evidence.feedback = await submit(evidence);
+      return {version, id: turn.session_id, evidence};
     });
   });
 }
 
 try {
-  if (!exe || !isAbsolute(exe) || (bash && !isAbsolute(bash))) throw Error('usage');
+  const {positionals, values:{chm}} = parseArgs({options:{chm:{type:'string'}}, allowPositionals:true});
+  const [exe, bash] = positionals;
+  if (positionals.length > 2 || !exe || !isAbsolute(exe) || (bash && !isAbsolute(bash)) || chm === '') throw Error('usage');
   await checkHost();
   const modes = {
-    disabled: await probe('disabled'),
-    topic_only: await probe('default', false),
-    default: await probe('default'),
-    enabled: await probe('enabled'),
+    disabled: await probe(exe, bash, 'disabled'),
+    topic_only: await probe(exe, bash, 'default', false),
+    default: await probe(exe, bash, 'default'),
+    enabled: await probe(exe, bash, 'enabled'),
   };
+  if (chm) modes.read = await probe(exe, bash, 'enabled', true, chm);
   const sessions = Object.values(modes);
   const version = modes.default.version;
   const distinct_sessions = new Set(sessions.map(s => s.id)).size === sessions.length;
@@ -144,7 +163,8 @@ try {
   console.log(JSON.stringify({harness: 'claude', version, distinct_sessions, ...results, passed}));
   if (!passed) process.exitCode = 1;
 } catch (error) {
-  const safe = ['usage','unsafe ancestor','version','session','turn','loopback','managed','keychain'];
+  const safe = ['usage','unsafe ancestor','version','session','turn','loopback','managed','keychain',
+    'probe timeout','probe output limit','probe request failed'];
   const stage = safe.includes(error.message) ? error.message : 'probe';
   console.log(JSON.stringify({harness: 'claude', passed: false, stage}));
   process.exitCode = 1;

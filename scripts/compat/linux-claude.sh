@@ -8,8 +8,8 @@ if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ] ||
     echo 'A standalone Linux x86_64 kernel is required' >&2
     exit 2
 fi
-if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ ! -x "$1" ]; then
-    echo 'Usage: sh scripts/compat/linux-claude.sh /absolute/path/to/claude' >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ ! -f "$1" ] || [ ! -x "$1" ]; then
+    echo 'Usage: sh scripts/compat/linux-claude.sh /absolute/path/to/claude [/absolute/path/to/chm]' >&2
     exit 2
 fi
 case "$1" in
@@ -23,5 +23,12 @@ actual=$(sha256sum < "$1")
 if [ "${actual%% *}" != "$expected" ]; then
     echo 'Unexpected Claude Code binary' >&2
     exit 2
+fi
+if [ "$#" -eq 2 ]; then
+    case "$2" in
+        /*) [ -f "$2" ] && [ -x "$2" ] || exit 2 ;;
+        *) echo 'An absolute CHM path is required' >&2; exit 2 ;;
+    esac
+    exec node "$(dirname "$0")/claude.mjs" "$1" --chm "$2"
 fi
 exec node "$(dirname "$0")/claude.mjs" "$1"
