@@ -1,0 +1,94 @@
+pub mod adapter;
+pub mod collector;
+mod file_ops;
+pub mod keys;
+pub mod model;
+pub mod projection;
+pub mod reconcile;
+pub mod registry;
+pub mod review;
+pub mod store;
+pub mod vault;
+pub mod watch;
+
+use thiserror::Error;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("target policy does not authorize a plaintext projection")]
+    ProjectionDenied,
+    #[error("database operation failed")]
+    Database,
+    #[error("unsupported database schema or SQLite configuration")]
+    DatabaseIncompatible,
+    #[error("event id already identifies another decision")]
+    EventIdConflict,
+    #[error("expected revision does not match the current head")]
+    StaleVersion,
+    #[error("delivery does not follow the confirmed stream prefix")]
+    SequenceGap,
+    #[error("source or project scope does not match")]
+    ScopeMismatch,
+    #[error("key store access is locked")]
+    KeyLocked,
+    #[error("key or system store is unavailable")]
+    KeyUnavailable,
+    #[error("system randomness unavailable")]
+    RandomUnavailable,
+    #[error("snapshot authentication failed")]
+    AuthenticationFailed,
+    #[error("snapshot is unavailable")]
+    SnapshotMissing,
+    #[error("registered directory is unavailable")]
+    RootUnavailable,
+    #[error("item no longer exists under the available root")]
+    Missing,
+    #[error("item changed during read, retry without advancing the cursor")]
+    Unstable,
+    #[error("link, special file, or unsupported path")]
+    UnsafePath,
+    #[error("unrecognized or unmanaged format")]
+    InventoryOnly,
+    #[error("invalid project or state schema")]
+    InvalidInput,
+    #[error("filesystem operation failed: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("invalid serialized state")]
+    Json(#[from] serde_json::Error),
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(_: rusqlite::Error) -> Self {
+        // Never include SQL arguments, file paths or indexed text in CLI errors.
+        Self::Database
+    }
+}
+
+impl Error {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::ProjectionDenied => "projection-denied",
+            Self::Database => "database",
+            Self::DatabaseIncompatible => "database-incompatible",
+            Self::EventIdConflict => "event-id-conflict",
+            Self::StaleVersion => "stale-version",
+            Self::SequenceGap => "sequence-gap",
+            Self::ScopeMismatch => "scope-mismatch",
+            Self::KeyLocked => "key-locked",
+            Self::KeyUnavailable => "key-unavailable",
+            Self::RandomUnavailable => "random-unavailable",
+            Self::AuthenticationFailed => "authentication-failed",
+            Self::SnapshotMissing => "snapshot-missing",
+            Self::RootUnavailable => "root-unavailable",
+            Self::Missing => "item-missing",
+            Self::Unstable => "unstable-read",
+            Self::UnsafePath => "unsafe-path",
+            Self::InventoryOnly => "inventory-only",
+            Self::InvalidInput => "invalid-input",
+            Self::Io(_) => "io",
+            Self::Json(_) => "json",
+        }
+    }
+}

@@ -2,18 +2,128 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前进度为设计已确认，CLI 待实现。** 第一阶段使用 Rust、SQLite WAL 和 FTS5 跑通单机闭环。Tauri 桌面界面安排在后续阶段。
+**当前分支已完成任务 1–8 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目查询版本、裁决冲突、合并中央记忆，并对管理器拥有的 Claude Markdown 预览、回写和撤销。可按事件追踪裁决与写入。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
-新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，里面有本机环境检查、首个 PR 的目标与验收条件。
+新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解文档基线和首个任务的验收条件。当前分支可运行 `cargo +stable test --test adapters`。
 
 1. 阅读[已批准的记忆管理架构](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)。第 19–26 节描述中央存储、Mermaid 架构、事件日志、冲突、回写和离线恢复；第 11.1 节规定敏感快照的加密边界。
 2. 按[本地 CLI 实施计划](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)开发。任务 1 从匿名夹具和 adapter 能力矩阵开始。任务 8 给出了端到端验收命令和预期结果。
 3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
 
-## 第一条验收用例
+后续开发可参考[跨 agent 记忆架构评审](docs/agent-memory-architecture-review.md)。其中有来源隐私、重复投递和项目隔离的建议，以及可复现的中文检索与乱序回放实验。评审中的建议尚未修改批准设计。
 
-两个 harness 从相同的记忆 A 分别编辑出 B 和 C。CLI 保留三方内容，列出冲突，接受开发者的裁决，并在备份后更新目标文件。重启 CLI、再次扫描并重复应用同一计划后，中央版本和有效回写次数应保持稳定。
+## 本地扫描和检索
+
+将 `ROOT` 和 `STATE` 换成相互独立的临时目录。在 `ROOT` 中写一个普通 UTF-8 文件 `topic.md`，正文包含 `orchard`。从 scan 输出读取 `memory_id` 作为 `MEM`。
+
+```sh
+chm --state-dir STATE --json memory root add --harness dsh --project demo --path ROOT
+chm --state-dir STATE --json memory root list
+chm --state-dir STATE --json memory scan --project demo
+chm --state-dir STATE --json memory list --project demo
+chm --state-dir STATE --json memory show MEM
+chm --state-dir STATE --json memory search orchard --project demo
+```
+
+同一来源先后写入 A、B、A 时依次产生三个版本。重复扫描跳过未变字节。三方比较只归一化 CRLF，绑定仍保留端点的原始字节引用。中央单方更新产生 `projection` 候选，双方分歧产生 `conflict`，文件缺失记录 `missing`，已知文件变成不可解析格式时记录 `review`。扫描不写回文件。未识别的新文件只进入适配器清单。一次扫描按来源分别提交，中途出错可重新扫描。
+
+Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器。Codex 与多硬链接文件按敏感内容处理。默认从状态目录的 `key-id` 读取已配置的系统密钥标识，未配置时敏感写入返回 `key-unavailable`。查询只打印元数据，项目范围用摘要表示。
+
+隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续命令均需通过管道提供相同的密钥，`root` 和 `audit` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](tests/codex_cli.rs)。
+
+## 监听与离线恢复
+
+```sh
+chm --state-dir STATE --json memory watch --once
+chm --state-dir STATE --json memory watch --interval-ms 30000
+chm --state-dir STATE --json memory recover
+```
+
+`watch --once` 采集并尝试投递一次。前台 `watch` 启动时全扫，之后按文件通知合并扫描，每批输出一行 JSON。默认每 30 秒重扫，即使没有通知也会检查。新增根或更改密钥配置后请重启监听。可用重复的 `scan` 手动采集。
+
+中央库不可用时，已成功采集的快照引用和事件编号保存在独立的 `ingress.sqlite3`。前台监听会报告错误并继续重试，单次执行以非零状态退出。密钥锁定时敏感采集失败，解锁后请运行 `recover`。保留整个状态目录，包括快照、队列和数据库。已确认的队列记录目前也会保留。
+
+`recover` 先核对已有写入授权的 prepared 操作和排队观察，再重放未确认事件并全扫，列出未决计划和冲突。仅预览的计划不会自动执行。重启、通知合并或读取失败后，`gaps` 列出可能漏过中间版本的根 ID。它不能证明某次编辑确实丢失，也无法恢复从未观察到的字节。
+
+## 快照库与验证边界
+
+运行 `cargo +stable test --locked --test vault`。稳定读取时同时保留来源 ID、根 ID、相对路径、资源角色、适配器版本和原始字节。对显式标敏的数据调用 `Vault::put_sensitive`。普通入口 `Vault::put` 遇到已密封的快照、Codex 来源或命中敏感规则的相对路径与正文时会自动加密。规则只能识别部分常见标记，可能误判或漏判。派生内容也需要继承输入的敏感级别。根登记文件仍包含项目名和根路径的明文，请勿把敏感信息放入登记标签或根目录名。
+
+[快照库](src/vault.rs) 通过 RustCrypto XChaCha20-Poly1305 在内存中加密，再持久化不可覆盖的快照。事件只需保存敏感引用中的 `blob_ref` 与 `ciphertext_hash`。恢复时会核对整个封装的摘要并验证密文与快照标识。密钥锁定、密钥不可用、快照缺失和认证失败使用不同错误码。遇到这些错误时，调用方应保留原处理位置。
+
+[系统密钥提供器](src/keys.rs) 使用系统用户凭据库，显式初始化与解锁分开。测试仅注入合成密钥，已覆盖进程退出后的日志、引用与临时文件检查、中央游标的事务回滚、离线队列重放及丢失确认后的重试。SQLite、WAL 和 FTS 均检查过合成敏感标记。真实系统密钥库往返和断电恢复仍待验证。
+
+## 中央事件库
+
+[Store](src/store.rs) 使用内置 SQLite、WAL 和 FTS5。[首个迁移](migrations/001_core.sql) 在首次打开时执行。一次提交只能修改一条记忆。创建时传入 `None`，更新时传入调用方看到的版本。事件 ID、关联 ID 和采集器 ID 应为不含用户内容的不透明标识。丢失确认时重送原批次，使用新的快照引用会被视为不同载荷。
+
+只有 `Revise` 推进正文版本。观察、冲突和投影确认可以单独推进日志位置。每条采集流从 1 起连续确认，序号有缺口时调用方应保留待投递事件。提交前核对快照与登记项目，旧版无项目证据的快照仍可读，重新采集后才可导入。
+
+为了在快照目录离线时重建全文索引，事件表保留普通版本的索引文本。敏感版本不保存索引文本，替代旧版本后从当前搜索移除，既有普通历史仍保留。登记项目限定检索范围，不能代替用户授权。[第二个中央库迁移](migrations/002_observations.sql) 分开记录共同基线和最后处理的端点状态。正文版本相同的两次观察还要校验来源位置，防止过期扫描覆盖新决定。
+
+```sh
+cargo +stable test --locked --test events --test event_transactions --test event_privacy
+```
+
+## 冲突裁决与中央合并
+
+先运行 `scan` 采集最新文件。用 `conflicts list` 返回的 `conflict_id` 替换 `ID`，从 `conflicts show` 读取 `token` 和可选的来源 ID 列表。
+
+```sh
+chm --state-dir STATE --json memory conflicts list
+chm --state-dir STATE --json memory conflicts show ID
+chm --state-dir STATE --json memory conflicts resolve ID --take central --expected TOKEN
+```
+
+一次裁决处理同一记忆的所有开放分支。选择中央版本保持正文版本不变。选择来源时用 `--take source`，多分支还须指定 `--source SOURCE_ID`。自定义正文用 `--take text` 从标准输入读取 UTF-8 Markdown。输入含敏感内容时自定义结果继承加密策略。令牌绑定已采集的分支、来源处理位置和中央版本，文件系统中尚未扫描的修改不会反映在令牌中。输入变更后重新查看冲突。原请求重试返回第一次的确认。
+
+[裁决记录](src/review.rs) 使用本地操作者标签 `local-user`，保留输入引用和观察事件链。冲突关闭、被否决分支的处理记录和待预览的投影意图在同一事务提交。文件暂时消失、换行变化或数据库重建不会重开已否决的相同内容。仍有冲突时禁止确认回写。
+
+合并时可用同一项目中的来源 ID 或记忆 ID。以下两条预览命令任选其一，再用返回的 `plan_id` 执行。
+
+```sh
+chm --state-dir STATE --json memory merge SRC_A SRC_B
+chm --state-dir STATE --json memory merge SRC_A --into TARGET
+chm --state-dir STATE --json memory apply PLAN
+```
+
+[合并策略](src/review/merge.rs) 按参数顺序拼接当前中央正文，各段之间插入两个 LF。默认创建独立记忆，指定目标时将目标原文放在首段，仅更新该目标。预览保存计划和派生快照，输出脱敏版本差异。执行时重新检查输入版本、引用、作用域和冲突。任何一项变化都需刷新计划。执行合并计划只更新中央库，写入端点需要单独的投影计划。
+
+```sh
+cargo +stable test --locked --test review --test review_group --test review_barrier --test merge --test review_cli
+```
+
+## 回写与撤销
+
+先登记一个与来源同项目的独立 Claude 临时目录。把登记返回的根 ID 和扫描返回的记忆 ID 填入下列命令。执行 `bind` 即声明该目录的 `shared.md` 由本管理器独占。请选择尚未被其他来源占用的文件，避免插件或编辑器同时写入。
+
+```sh
+chm --state-dir STATE --json memory projection bind MEM --root ROOT_ID --path shared.md
+chm --state-dir STATE --json memory projection plan BINDING_ID
+chm --state-dir STATE --json memory apply PLAN_ID
+chm --state-dir STATE --json memory undo OPERATION_ID
+chm --state-dir STATE --json memory apply REVERSE_PLAN_ID
+```
+
+从 `binding.binding_id`、`plan.plan_id` 和 `receipt.operation_id` 取得下一步参数。预览会显示创建、替换、无变化或移除。撤销只生成反向计划，执行时仍校验端点状态。撤销首次创建会移除该文件，撤销替换则恢复备份原始字节。中央正文版本保持不变。
+
+[回写服务](src/projection.rs) 使用受校验的不可变快照作为备份，在文件发布前提交 `prepared` 操作。中断后再次执行同一 `apply`。目标等于计划结果时补确认，等于原始基线且计划仍有效时重试，其他可读内容则保留并进入冲突审阅。遇到文件占用或目录身份变化时停止写入。未决操作暂时阻止该记忆的其他更新。策略 v1 禁止导出敏感明文，也拒绝覆盖无法按该策略还原的敏感备份。
+
+```sh
+cargo +stable test --locked --lib --test projection --test projection_cli --test projection_guard
+```
+
+## 审计与端到端验收
+
+```sh
+chm --state-dir STATE --json memory audit
+cargo +stable test --locked --test cli_loop --test codex_cli --test audit
+```
+
+`events` 按提交位置排列。先用 `conflict_id` 定位冲突，按 `correlation_id` 找到同一条处理链，用 `causation_id` 回溯上一步。多分支裁决中，`selected_conflict_id` 表示采纳的外部分支，`resolved_conflict_ids` 包含一起关闭的全部冲突。按 `plan_id` 查看 `projection_observed` 的 `changed` 可区分实际写入与无需改动的确认。自由格式的事件标识会用稳定别名代替，审计不输出正文、快照引用、路径或裁决令牌。
+
+[闭环用例](tests/cli_loop.rs) 让 DSH 和 Claude 从同一个 A 分别改成 B 和 C。选择中央版本保留 v2，回写 B 后可按原始字节恢复 C。选择来源则采纳 C 为 v3，目标无需改写。两条路径均执行恢复、两次扫描和重复 apply，校验版本、文件和审计记录。
 
 协作时可以用实施计划中的任务号标识 issue 或 PR，并附上对应测试结果。测试数据使用临时目录和合成记忆。

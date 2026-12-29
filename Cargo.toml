@@ -1,0 +1,34 @@
+[package]
+name = "chm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+notify = "8.2"
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+chacha20poly1305 = "0.10.1"
+getrandom = "0.4"
+zeroize = "1"
+cap-std = "4"
+clap = { version = "4", features = ["derive"] }
+dunce = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
