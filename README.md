@@ -4,6 +4,8 @@
 
 **当前分支已完成任务 1–12 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目检索、诊断和导出上下文。冲突裁决和管理器独占的 Claude Markdown 回写均可审计。参见[适配器支持矩阵](docs/adapter-support.md)。
 
+**Windows 与 Linux 兼容性**见[隔离会话验收](docs/harness-compatibility.md)。Claude Code 首轮加载了索引，单独发布的 `shared.md` 正文未自动进入首轮。Codex 启用记忆后加载了摘要。DSH 已验证上游插件钩子，尚缺完整宿主会话。
+
 ## 从哪里开始
 
 新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解当前基线和隔离验收方法。

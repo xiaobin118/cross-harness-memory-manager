@@ -30,11 +30,11 @@ Rust 工程、CLI、数据库迁移和集成测试均在仓库内。使用临时
 
 ## 核对开发基线
 
-先读[开发交接](HANDOFF.md)。任务 1–8 已合入 `main`。要验收任务 9–12，若本地 main 尚未包含该里程碑，可在干净工作区切换到开发分支。
+先读[开发交接](HANDOFF.md)。任务 1–8 已合入 `main`。以下开发分支包含任务 9–12 和 [Windows 与 Linux 兼容性验收](docs/harness-compatibility.md)。请在干净工作区切换分支。
 
 ```sh
 git fetch origin
-git switch dev/scoped-retrieval-and-context
+git switch dev/harness-compatibility
 git status --short --branch
 ```
 

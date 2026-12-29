@@ -1,8 +1,8 @@
-# 开发交接 · 本地检索与上下文导出
+# 开发交接 · Windows 与 Linux 兼容性
 
 ## 当前基线
 
-[任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md) 已在 `28e83dc` 合入 main。当前开发分支 `dev/scoped-retrieval-and-context` 完成[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)。首次运行请读[初始化指南](INITIALIZE.md)。中央状态、事件与离线协议见[批准设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)第 19–26 节，检索和隐私边界见第 9、11 节。
+[任务 1–8](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md) 已在 `28e83dc` 合入 main。[任务 9–12](docs/superpowers/plans/2026-12-30-scoped-retrieval-and-context.md) 在 `dev/scoped-retrieval-and-context` 的 `e8bd050` 完成。当前分支 `dev/harness-compatibility` 在此基础上增加隔离会话验收。首次运行请读[初始化指南](INITIALIZE.md)。中央状态、事件与离线协议见[批准设计](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)第 19–26 节，检索和隐私边界见第 9、11 节。
 
 ## 已验证的反馈闭环
 
@@ -50,6 +50,8 @@ cargo +stable build --release --locked --offline
 
 Windows x64、Rust 1.95.0 上 172 项测试通过，0 失败，0 忽略。单独跑权限测试时，受限环境可能拒绝创建链接或设置 DACL。项目检索的性能结果和复现程序见[检索基准](docs/retrieval-baseline.md)。
 
-## 尚待验证
+## M3 兼容性与下一步
 
-[兼容性矩阵](docs/adapter-support.md) 区分了 fixture、真实文件和实际会话。DSH 存储模块生成的文件在任务 8 验证过。任务 9–12 只用了合成输入，未启动三个 harness，未实测 Linux、macOS、系统凭据库和断电。下一轮可在隔离配置中验证新会话实际加载，并补齐平台测试。不要以 context 的 candidate 作为实际加载证明。
+[隔离会话验收](docs/harness-compatibility.md)记录了两端测试和首轮请求的证据。[兼容性矩阵](docs/adapter-support.md)分别标注 fixture、上游生成文件和实际会话。保持现有权限边界，禁止把投影收据或 context 的 candidate 当作加载证明。
+
+下一步优先验证完整 DSH 宿主和原生 Linux 上的 Claude Code。再以合成标记区分首轮加载、工具按需读取和模型使用。若要在产品中展示加载状态，应保留版本、配置、证据来源和未知状态。系统凭据库往返与掉电恢复仍需单独验证。

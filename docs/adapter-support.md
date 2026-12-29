@@ -5,7 +5,7 @@
 | 来源与版本依据 | 根和相对路径 | fixture 与能力 |
 | --- | --- | --- |
 | DSH · [NattoCB/dsh-plugin-memory 0.1.0-rc.1](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/README.md) · [枚举](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/store.js#L89-L119)和[写入规则](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/index.js#L249-L295) | `<cwd>/.dsh/memory/` 第一层的 `<topic>.md`，索引指针可选 | `dsh/caching.md` 只读。保守排除隐藏文件、`MEMORY.md`、`profile.md`、`YYYY-MM-DD.md` 日志，仅列清单。上游用 writeFile，rename 是额外模拟。 |
-| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。仅显式声明独占的同项目绑定可在预览后执行整文件回写。不改索引，未验证自动加载。 |
+| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。仅显式声明独占的同项目绑定可在预览后执行整文件回写。不改索引。Windows 隔离会话中正文未自动加载。 |
 | Codex · [rust-v0.153.4 根目录](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/read/src/lib.rs) · [生成格式](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/templates/memories/consolidation.md) | `$CODEX_HOME/memories/` 下的 `MEMORY.md` 与 `memory_summary.md` | `codex/MEMORY.md` 为生成的检索手册，`codex/memory_summary.md` 为 v1 导航摘要，均只读。 |
 | Codex · [同版本正文与单次摘要](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/src/storage.rs) | 同根的 `raw_memories.md` 和 `rollout_summaries/*.md` | `codex/raw_memories.md` 为聚合正文，`codex/rollout_summaries/demo.md` 为单次摘要，均只读。项目标签不代表已按线程过滤。 |
 
@@ -25,16 +25,17 @@
 | 平台 | 发布方式与验证结果 |
 | --- | --- |
 | Windows x64 | 同目录限制访问的临时文件、刷盘、新建时使用不可覆盖的 MoveFileExW、替换时使用 ReplaceFileW。合成测试已验证两个进程重复执行、DACL 保留、独占占用时拒绝、替换后确认中断和重试。未验证掉电后的目录项持久性。 |
-| Linux / macOS | 代码使用 0600 临时文件、保留普通权限位、排他重命名或同目录替换并同步目录。未在这些系统编译或执行，扩展 ACL 和文件占用行为待验证。 |
+| Linux x86_64 | Ubuntu 24.04.2（WSL2 的 Linux 文件系统）已验证新文件权限 0600、替换保留普通权限位、投影与撤销。扩展 ACL、文件占用和断电行为待验证。 |
 
 ## 证据边界
 
-- **fixture 解析通过**。在 Windows x64、Rust stable 1.95 上用 `cargo +stable test --test adapters` 验证手工登记后的文件发现、原始字节和能力限制。`cargo +stable test --lib` 另验证读取过程中等长替换和重试耗尽。未验证完整原生语义、插件注入或多文件一致性。
+**fixture 解析通过**。Windows 与 Ubuntu 的适配器测试覆盖文件发现、原始字节、能力限制和项目隔离。库测试另验证读取过程中等长替换和重试耗尽。实际会话证据见 [M3 复现说明](harness-compatibility.md)。
+
 | 来源 | fixture 解析 | 真实文件兼容 | 真实 harness 加载 |
 | --- | --- | --- | --- |
-| DSH 项目 topic | 通过 | 已验证上述固定提交的项目存储模块生成的 `caching.md` | 未运行 DSH 会话 |
-| Claude Code | 通过，独占目标可回写和撤销 | 仅管理器生成的 `shared.md`，无原生样本 | 未运行 |
-| Codex | 通过，真实 CLI 只读导入并密封 `MEMORY.md` | 未运行原生生成器 | 未运行 |
+| DSH 项目 topic | 通过 | 固定提交的 `memory_write` 生成并更新 `caching.md`，CHM 身份稳定 | 仅验证插件 `agent/pre-step` 注入，宿主未验证 |
+| Claude Code | 通过，独占目标可回写和撤销 | 未运行原生生成器 | Windows 2.1.220 首轮含索引，未含单独或被链接的 `shared.md` 正文 |
+| Codex | 通过，CHM 只读导入并密封 `MEMORY.md` | 未运行原生生成器 | 0.153.4 显式启用后首轮含摘要，未含手册正文 |
 
 ### 任务 8 的验收记录
 
