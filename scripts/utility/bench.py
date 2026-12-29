@@ -52,7 +52,7 @@ def judge(task, config, env):
     except subprocess.TimeoutExpired:
         return "timeout"
     if result.returncode == 2 and not result.stderr:
-        return "fail"  # invalid config
+        return "invalid-config"
     require(not result.returncode and not result.stderr, "CSV build process failed")
     return "pass" if result.stdout == task.expected.encode() else "fail"
 
@@ -158,6 +158,7 @@ def summarize(rows):
             regressed=len(baseline - passed),
             net_pp=round(100 * (len(passed) - len(baseline)) / len(group), 2),
             failures=sum(r["outcome"] == "failure" for r in group),
+            invalid_configs=sum(r["outcome"] == "invalid-config" for r in group),
             timeouts=sum(r["outcome"] == "timeout" for r in group),
             answerable=len(group) - len(empty), no_answer=len(empty),
             correct_empty=sum(not r["delivered"] for r in empty),

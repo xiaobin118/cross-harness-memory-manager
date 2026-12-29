@@ -20,7 +20,7 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(bench.judge(task, {}, os.environ), "fail")
         self.assertEqual(bench.judge(task, {"delimiter": ";"}, os.environ), "pass")
         self.assertEqual(bench.judge(task, {"delimiter": ";", "bom": True}, os.environ), "fail")
-        self.assertEqual(bench.judge(task, {"command": "ignored"}, os.environ), "fail")
+        self.assertEqual(bench.judge(task, {"command": "ignored"}, os.environ), "invalid-config")
 
     def test_predictions_require_exactly_one_per_trial_and_a_single_solver(self):
         row = dict(id="a", model="local", harness="v1", config={}, tokens=20,
