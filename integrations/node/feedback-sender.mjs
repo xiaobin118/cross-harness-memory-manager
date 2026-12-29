@@ -9,6 +9,8 @@ import {DatabaseSync} from 'node:sqlite';
 const sha = value => createHash('sha256').update(value).digest('hex');
 const message = payload => Buffer.from('chm-evidence-v1\n'+payload);
 const positive = value => Number.isSafeInteger(value) && value > 0;
+const digest = value => typeof value==='string' && /^[0-9a-f]{64}$/.test(value);
+const stale = reason => ['stale-version','stale-binding'].includes(reason);
 const text = value => typeof value === 'string' && value.isWellFormed()
   && value.trim() !== '' && !/\p{Cc}/u.test(value);
 
@@ -56,8 +58,8 @@ function vault(key, context) {
 
 // Never keep a transaction open across a transport call. Concurrent workers
 // may deliver the same frame, but only one can replace the snapshot it read.
-function snapshots(path, box, create) {
-  const db = new DatabaseSync(path,{timeout:5000});
+function snapshots(path, box, create, readOnly) {
+  const db = new DatabaseSync(path,{timeout:5000,readOnly});
   function load() {
     try {
       const {sealed} = db.prepare('SELECT sealed FROM sender_state WHERE id=1').get();
@@ -72,7 +74,8 @@ function snapshots(path, box, create) {
     if (result.changes !== 1) throw Error('sender-changed');
   }
   try {
-    db.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
+    db.exec('PRAGMA trusted_schema=OFF');
+    db.exec(readOnly ? 'BEGIN' : 'PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     const {user_version} = db.prepare('PRAGMA user_version').get();
     if (create && user_version===0 && !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
       db.exec('CREATE TABLE sender_state(id INTEGER PRIMARY KEY CHECK(id=1),sealed BLOB NOT NULL) STRICT');
@@ -94,6 +97,45 @@ function status({last,frame}) {
   return {lastSequence:last,pendingSequence:frame===null ? null : last+1};
 }
 
+// A terminal ACK clears a frame, but must never resolve a caller's existing
+// "deliver and count a success" code path.
+export class DeliveryTerminated extends Error {
+  constructor({reason,sequence,payload_digest}) {
+    super('delivery-terminated');
+    this.name = 'DeliveryTerminated';
+    this.reason = reason;
+    this.sequence = sequence;
+    this.payloadDigest = payload_digest;
+  }
+}
+
+function compare(local,remote,{senderBatch,receiverBatch,rootId}={}) {
+  const batchMatch = text(senderBatch) && text(receiverBatch) ? senderBatch===receiverBatch : null;
+  if (!remote || remote.agent_id!==local.agentId || remote.scope!==local.scope
+    || remote.key_fingerprint!==local.keyFingerprint || !digest(remote.root_id)
+    || (rootId!==undefined && remote.root_id!==rootId)) throw Error('grant-mismatch');
+  const {last_seq:last,last_digest:hash,last_termination:reason,revoked} = remote;
+  if (typeof revoked!=='boolean' || !(reason===null || stale(reason))
+    || (last===0 ? hash!==null || reason!==null : !positive(last) || !digest(hash))) {
+    throw Error('invalid-cursor');
+  }
+  const progress = last===local.lastSequence ? 'equal'
+    : last<local.lastSequence ? 'receiver-behind' : 'sender-behind';
+  const result = status => ({status,progress,batchMatch,senderSequence:local.lastSequence,
+    pendingSequence:local.pendingSequence,receiverSequence:last});
+  if (revoked) return result('grant-revoked');
+  if (last===local.pendingSequence) {
+    if (local.pendingDigest!==hash) return result('digest-mismatch');
+    return result(reason===null ? 'retry-accepted' : 'retry-terminated');
+  }
+  if (progress!=='equal') return result(progress);
+  if (last>0 && local.lastDigest===null) return result('digest-unavailable');
+  if (local.lastDigest!==hash) return result('digest-mismatch');
+  if (local.lastTermination!==reason) return result('disposition-mismatch');
+  if (batchMatch===false) return result('batch-mismatch');
+  return result(local.pendingSequence===null ? 'in-sync' : 'pending');
+}
+
 /**
  * Use a new grant and a dedicated private local directory. Reopen with the
  * same two independent keys after restart. Transport must be trusted.
@@ -106,7 +148,16 @@ export function openSender(config) {
   return sender(config,false);
 }
 
-function sender({directory,project,agentId,privateKey,storageKey},create) {
+// Offline backup inspection must not open a write transaction or create a
+// missing database. Close before returning even on a mismatched grant.
+export function reconcileSender(config,cursor,options) {
+  const reader = sender(config,false,true);
+  try {
+    return reader.reconcile(cursor,options);
+  } finally { reader.close(); }
+}
+
+function sender({directory,project,agentId,privateKey,storageKey},create,readOnly=false) {
   if (!isAbsolute(directory) || !lstatSync(directory).isDirectory()
     || !text(project) || typeof agentId !== 'string' || !/^[0-9a-f]{32}$/.test(agentId)
     || privateKey?.type !== 'private' || privateKey.asymmetricKeyType !== 'ed25519'
@@ -122,10 +173,19 @@ function sender({directory,project,agentId,privateKey,storageKey},create) {
   } catch {
     throw Error('sender-state');
   }
-  const store = snapshots(path,vault(createSecretKey(storageKey),context),create);
+  const store = snapshots(path,vault(createSecretKey(storageKey),context),create,readOnly);
+  function checkpoint() {
+    const current = store.load();
+    return {...status(current),agentId,scope,keyFingerprint:sha(Buffer.from(publicKey,'base64url')),
+      // Legacy v1 snapshots have no lastDigest. Never manufacture one.
+      lastDigest:current.lastDigest ?? null,lastTermination:current.lastTermination ?? null,
+      pendingDigest:current.frame===null ? null : sha(message(JSON.parse(current.frame).payload))};
+  }
   let closed = false;
   return {
     status:() => status(store.load()),
+    checkpoint,
+    reconcile:(cursor,options) => compare(checkpoint(),cursor,options),
     stage(input) {
       const current = store.load();
       if (current.frame!==null) throw Error('sender-pending');
@@ -142,7 +202,7 @@ function sender({directory,project,agentId,privateKey,storageKey},create) {
       const signature = sign(null,message(payload),privateKey).toString('hex');
       const frame = JSON.stringify({payload,signature});
       if (Buffer.byteLength(frame)>131072) throw Error('invalid-report');
-      const next = {last:current.last,frame};
+      const next = {last:current.last,frame,lastDigest:current.lastDigest,lastTermination:current.lastTermination};
       store.replace(current,next);
       return status(next);
     },
@@ -154,15 +214,26 @@ function sender({directory,project,agentId,privateKey,storageKey},create) {
       const session = sha(JSON.stringify(['chm-agent-session-v1',scope,agentId,
         report.producer,report.session_id]));
       const reply = await transport(current.frame);
+      const hash = sha(message(payload));
+      if (reply?.schema_version===1 && Object.hasOwn(reply,'termination')) {
+        const end = reply.termination;
+        if (!fields(reply,['schema_version','termination'])
+          || !fields(end,['reason','sequence','agent_id','payload_digest'])
+          || !stale(end.reason) || end.agent_id!==agentId || end.sequence!==current.last+1
+          || end.payload_digest!==hash) throw Error('invalid-ack');
+        store.replace(current,{last:end.sequence,lastDigest:hash,lastTermination:end.reason,frame:null});
+        throw new DeliveryTerminated(end);
+      }
       if (reply?.schema_version===1 && !Object.hasOwn(reply,'receipt')
-        && ['evidence-full','agent-denied','invalid-input','scope-mismatch','sequence-gap']
+        && ['evidence-full','agent-denied','invalid-input','scope-mismatch','sequence-gap',
+          'stale-version','stale-binding','not-stale']
           .includes(reply.error)) throw Error(reply.error);
       const receipt = reply?.receipt;
       if (reply?.schema_version!==1 || Object.hasOwn(reply,'error')
-        || receipt?.payload_digest!==sha(message(payload)) || receipt.session_ref!==session
+        || receipt?.payload_digest!==hash || receipt.session_ref!==session
         || !Number.isSafeInteger(receipt.inserted) || receipt.inserted<0
         || receipt.inserted>report.observations.length) throw Error('invalid-ack');
-      store.replace(current,{last:current.last+1,frame:null});
+      store.replace(current,{last:current.last+1,lastDigest:hash,lastTermination:null,frame:null});
       return receipt;
     },
     close() {

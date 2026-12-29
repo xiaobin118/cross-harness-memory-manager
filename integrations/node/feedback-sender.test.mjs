@@ -172,3 +172,50 @@ test('known refusals keep the original frame and unsolicited errors are redacted
   await assert.rejects(sender.deliver(() => ({schema_version:1,error:'private'})),/invalid-ack/);
   assert.equal(sender.status().pendingSequence,1);
 });
+
+test('a terminal response spends exactly one frame without returning a success receipt', async t => {
+  const {open,config,ack} = fixture(t);
+  const sender = open();
+  sender.stage(note);
+  const before = sender.checkpoint();
+  assert(!JSON.stringify(before).includes(note.session_id));
+  const termination = {agent_id:config.agentId,sequence:1,reason:'stale-version',
+    payload_digest:before.pendingDigest};
+  const valid = {schema_version:1,termination};
+  for (const invalid of [
+    {sequence:2}, {agent_id:'b'.repeat(32)}, {payload_digest:'0'.repeat(64)},
+    {reason:'evidence-full'}, {reason:'invalid-input'}, {inserted:0},
+  ]) {
+    await assert.rejects(sender.deliver(() => ({...valid,termination:{...termination,...invalid}})),/invalid-ack/);
+    assert.deepEqual(sender.checkpoint(),before);
+  }
+  for (const bad of [() => ({...valid,error:'invalid-input'}),frame=>({...valid,...ack(frame)})]) {
+    await assert.rejects(sender.deliver(bad),/invalid-ack/);
+    assert.deepEqual(sender.checkpoint(),before);
+  }
+  await assert.rejects(sender.deliver(() => valid),{name:'DeliveryTerminated',reason:'stale-version'});
+  sender.close();
+  const next = open();
+  assert.deepEqual(next.status(),{lastSequence:1,pendingSequence:null});
+  assert.equal(next.checkpoint().lastTermination,'stale-version');
+  assert.equal(next.checkpoint().lastDigest,before.pendingDigest);
+  next.stage(note);
+  assert.equal(next.checkpoint().lastDigest,before.pendingDigest);
+  await assert.rejects(next.deliver(() => valid),/invalid-ack/);
+  await next.deliver(ack);
+  assert.equal(next.checkpoint().lastTermination,null);
+});
+
+test('a concurrent terminal response cannot remove a newer pending frame', async t => {
+  const {open,config} = fixture(t);
+  const a = open(), b = open();
+  a.stage(note);
+  const reply = {schema_version:1,termination:{sequence:1,agent_id:config.agentId,
+    payload_digest:a.checkpoint().pendingDigest,reason:'stale-binding'}};
+  await assert.rejects(a.deliver(async () => {
+    await assert.rejects(b.deliver(() => reply),{name:'DeliveryTerminated'});
+    b.stage(note);
+    return reply;
+  }), /sender-changed/);
+  assert.equal(a.status().pendingSequence,2);
+});

@@ -9,7 +9,8 @@ use crate::{
     registry,
 };
 pub use history::{
-    Agent, EvidenceCapacity, EvidenceReceipt, SIGNED_LIMIT, SessionReport, StoredEvidence,
+    Agent, EvidenceCapacity, EvidenceReceipt, SIGNED_LIMIT, SessionReport, SignedOutcome,
+    StoredEvidence, read_agent_cursor,
 };
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

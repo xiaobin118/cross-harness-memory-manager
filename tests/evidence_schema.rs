@@ -29,11 +29,15 @@ fn reopening_a_v6_store_adds_the_binding_lookup_without_changing_history() {
     f.run(&["scan"]);
     let before = f.run(&["audit"]);
     let db = Connection::open(f.dir().join("state/memory.sqlite3")).unwrap();
-    db.execute_batch("DROP INDEX IF EXISTS bindings_by_memory;")
-        .unwrap();
+    db.execute_batch(
+        "DROP INDEX IF EXISTS bindings_by_memory;
+                      ALTER TABLE evidence_agents DROP COLUMN last_termination;
+                      PRAGMA user_version=6;",
+    )
+    .unwrap();
     assert_eq!(version(&db), 6);
     assert_eq!(f.run(&["audit"]), before);
-    assert_eq!(version(&db), 6);
+    assert_eq!(version(&db), 7);
     let column: String = db
         .query_row(
             "SELECT name FROM pragma_index_info('bindings_by_memory') WHERE seqno=0",
@@ -42,6 +46,61 @@ fn reopening_a_v6_store_adds_the_binding_lookup_without_changing_history() {
         )
         .unwrap();
     assert_eq!(column, "memory_id");
+}
+
+#[test]
+fn read_only_cursor_never_upgrades_v6_and_migration_preserves_prior_success() {
+    let f = Fixture::new();
+    f.register("dsh");
+    f.replace("dsh/topic.md", b"orchard");
+    f.run(&["scan"]);
+    let state = f.dir().join("state");
+    let path = state.join("memory.sqlite3");
+    let db = Connection::open(&path).unwrap();
+    let id = "a".repeat(32);
+    db.execute(
+        "INSERT INTO evidence_agents(scope,agent_id,root_id,public_key,last_seq,last_digest)
+                SELECT scope,?1,?2,zeroblob(32),8,zeroblob(32) FROM revisions LIMIT 1",
+        [id.clone(), "b".repeat(64)],
+    )
+    .unwrap();
+    let vault = open_vault(&state).unwrap();
+    // If the column already exists but the version is wrong, fail safely.
+    db.execute_batch("PRAGMA user_version=6").unwrap();
+    assert!(Store::open(&path, &vault).is_err());
+    assert_eq!(version(&db), 6);
+    db.execute_batch("ALTER TABLE evidence_agents DROP COLUMN last_termination")
+        .unwrap();
+    let cursor = || f.run(&["agent", "cursor", "--project", "demo", "--agent", &id]);
+    let before = cursor();
+    assert_eq!(before["cursor"]["last_seq"], 8);
+    assert_eq!(before["cursor"]["last_digest"], "0".repeat(64));
+    assert_eq!(
+        before["cursor"]["last_termination"],
+        serde_json::Value::Null
+    );
+    assert_eq!(version(&db), 6);
+    assert!(
+        db.prepare("SELECT last_termination FROM evidence_agents")
+            .is_err()
+    );
+    let mut store = Store::open(&path, &vault).unwrap();
+    assert_eq!(version(&db), 7);
+    assert_eq!(cursor(), before);
+    assert!(
+        db.execute(
+            "UPDATE evidence_agents SET last_termination='evidence-full'",
+            []
+        )
+        .is_err()
+    );
+    db.execute(
+        "UPDATE evidence_agents SET last_termination='stale-binding'",
+        [],
+    )
+    .unwrap();
+    store.rebuild().unwrap();
+    assert_eq!(cursor()["cursor"]["last_termination"], "stale-binding");
 }
 
 #[test]
@@ -58,7 +117,7 @@ fn v4_upgrade_preserves_existing_history_and_rebuild_does_not_resurrect_forgotte
     restore_v4(&db);
     let vault = open_vault(&state).unwrap();
     let mut store = Store::open(&path, &vault).unwrap();
-    assert_eq!(version(&db), 6);
+    assert_eq!(version(&db), 7);
     assert_eq!(store.search("demo", "orchard").unwrap().len(), 1);
     let add = |session: &str| {
         db.execute(
@@ -115,7 +174,7 @@ fn capture_can_refresh_a_v4_binding_before_delivery_upgrades_the_store() {
     assert_eq!(collector.capture(&root).unwrap().queued, 1);
     assert_eq!(version(&db), 4);
     assert_eq!(collector.drain().unwrap().items[0].action, "missing");
-    assert_eq!(version(&db), 6);
+    assert_eq!(version(&db), 7);
 }
 
 #[test]
@@ -139,7 +198,7 @@ fn a_failed_evidence_migration_rolls_back_table_and_version_together() {
     assert!(db.prepare("SELECT 1 FROM load_evidence").is_err());
     db.execute_batch("DROP INDEX evidence_by_time").unwrap();
     Store::open(&path, &vault).unwrap();
-    assert_eq!(version(&db), 6);
+    assert_eq!(version(&db), 7);
 }
 
 #[test]
@@ -172,7 +231,7 @@ fn v5_evidence_stays_unsigned_after_rollback_retry_and_rebuild() {
     assert!(db.prepare("SELECT * FROM evidence_agents").is_err());
     db.execute_batch("DROP INDEX evidence_by_grant").unwrap();
     let mut store = Store::open(&path, &vault).unwrap();
-    assert_eq!(version(&db), 6);
+    assert_eq!(version(&db), 7);
     store.rebuild().unwrap();
     let rows: i64 = db
         .query_row(

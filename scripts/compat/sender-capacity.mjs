@@ -5,7 +5,7 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createSender, openSender} from '../../integrations/node/feedback-sender.mjs';
-import {cliTransport} from '../../integrations/node/cli-transport.mjs';
+import {cliTransport, cliTerminationTransport} from '../../integrations/node/cli-transport.mjs';
 import {isolated, run} from './common.mjs';
 
 const exe = resolve(process.argv[2]);
@@ -57,6 +57,11 @@ try {
       assert.equal((await capacity()).remaining,0);
       sender.stage(report());
       await assert.rejects(sender.deliver(transport),{message:'evidence-full'});
+      const stuck = sender.checkpoint();
+      const manager = cliTerminationTransport({exe,stateDir,project:name,env},stuck.pendingDigest);
+      await assert.rejects(sender.deliver(manager),{message:'not-stale'});
+      assert.deepEqual(sender.checkpoint(),stuck);
+      assert.equal((await capacity()).remaining,0);
     } finally {
       sender.close();
     }

@@ -4,7 +4,9 @@ use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
-use chm::store::{LoadEvidence, MemorySummary, SessionReport, Store};
+use chm::store::{
+    LoadEvidence, MemorySummary, SessionReport, SignedOutcome, Store, read_agent_cursor,
+};
 use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -138,6 +140,13 @@ enum Memory {
 
 #[derive(Subcommand)]
 enum AgentCommand {
+    /// Inspect a grant and its last digest without creating or upgrading a store.
+    Cursor {
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        agent: String,
+    },
     /// Authorize a raw Ed25519 public key (64 lowercase hex digits).
     Grant {
         #[arg(long)]
@@ -162,6 +171,14 @@ enum AgentCommand {
 
 #[derive(Subcommand)]
 enum Evidence {
+    /// End delivery of one superseded signed report, without recording usage.
+    Terminate {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+        /// The manager-approved SHA-256 digest of the signed payload.
+        #[arg(long)]
+        expected_digest: String,
+    },
     /// Verify one signed envelope from stdin.
     Submit {
         #[arg(long, conflicts_with = "key_stdin")]
@@ -293,6 +310,12 @@ fn binding_pin(value: &str) -> std::result::Result<(String, u64), &'static str> 
     ))
 }
 
+fn signed_reply(outcome: SignedOutcome) -> serde_json::Value {
+    let mut reply = json!(outcome);
+    reply["schema_version"] = json!(SCHEMA_VERSION);
+    reply
+}
+
 fn serve<K>(store: &Store<'_, K>, project: &str) -> Result<()> {
     use chm::store::SIGNED_LIMIT;
     if project.trim().is_empty() {
@@ -321,7 +344,7 @@ fn serve<K>(store: &Store<'_, K>, project: &str) -> Result<()> {
             input.skip_until(b'\n')?;
         }
         let reply = match store.submit_evidence(project, &line) {
-            Ok(receipt) => json!({"schema_version":SCHEMA_VERSION,"receipt":receipt}),
+            Ok(outcome) => signed_reply(outcome),
             Err(error) => json!({"schema_version":SCHEMA_VERSION,"error":error.code()}),
         };
         writeln!(output, "{reply}")?;
@@ -383,7 +406,10 @@ impl Cli {
                     evidence_stdin: true,
                     ..
                 } | Memory::Evidence(
-                    Evidence::Record { .. } | Evidence::Submit { .. } | Evidence::Serve { .. }
+                    Evidence::Record { .. }
+                        | Evidence::Submit { .. }
+                        | Evidence::Serve { .. }
+                        | Evidence::Terminate { .. }
                 )
             )
         {
@@ -404,7 +430,9 @@ impl Cli {
         if let Memory::Root(root) = command {
             return self.root(root);
         }
-        std::fs::create_dir_all(&self.state_dir)?;
+        if !matches!(command, Memory::Agent(AgentCommand::Cursor { .. })) {
+            std::fs::create_dir_all(&self.state_dir)?;
+        }
         let state = dunce::canonicalize(&self.state_dir)?;
         let _registry_guard = matches!(
             command,
@@ -438,10 +466,19 @@ impl Cli {
                 | Memory::LoadStatus { .. }
                 | Memory::Context { .. }
         ) {
+            if let Memory::Agent(AgentCommand::Cursor { project, agent }) = command {
+                return self.print_result(
+                    "cursor",
+                    read_agent_cursor(&state.join("memory.sqlite3"), project, agent)?,
+                );
+            }
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Agent(subcommand) => match subcommand {
+                    AgentCommand::Cursor { .. } => {
+                        unreachable!("cursor uses a read-only connection")
+                    }
                     AgentCommand::Grant {
                         project,
                         root,
@@ -455,13 +492,35 @@ impl Cli {
                     }
                 },
                 Memory::Evidence(subcommand) => match subcommand {
-                    Evidence::Submit { project } => {
+                    Evidence::Submit { project } | Evidence::Terminate { project, .. } => {
                         let mut bytes = Vec::new();
                         std::io::stdin()
                             .lock()
                             .take(chm::store::SIGNED_LIMIT as u64 + 1)
                             .read_to_end(&mut bytes)?;
-                        self.print_result("receipt", store.submit_evidence(project, &bytes)?)
+                        let outcome = if let Evidence::Terminate {
+                            expected_digest, ..
+                        } = subcommand
+                        {
+                            store.terminate_evidence(project, &bytes, expected_digest)?
+                        } else {
+                            store.submit_evidence(project, &bytes)?
+                        };
+                        let mut out = std::io::stdout().lock();
+                        if self.json {
+                            writeln!(out, "{}", signed_reply(outcome))?;
+                        } else {
+                            match outcome {
+                                SignedOutcome::Receipt(receipt) => {
+                                    writeln!(out, "{}", serde_json::to_string_pretty(&receipt)?)?
+                                }
+                                terminated => {
+                                    writeln!(out, "{}", serde_json::to_string_pretty(&terminated)?)?
+                                }
+                            }
+                        }
+                        out.flush()?;
+                        Ok(())
                     }
                     Evidence::Serve { project } => serve(&store, project),
                     Evidence::Record { project } => {

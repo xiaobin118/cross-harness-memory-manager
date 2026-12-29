@@ -59,7 +59,7 @@ pub(super) fn refresh(db: &mut Connection, state: &Path, root: &str) -> Result<(
         central.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)),
         // Capture can precede Store::open. These versions share the
         // binding, revision and operation fields used by refresh.
-        Ok(4..=6)
+        Ok(4..=7)
     ) {
         return Ok(());
     }

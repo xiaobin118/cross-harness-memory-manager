@@ -6,7 +6,7 @@ use crate::{
     model::{Harness, project_scope},
     registry,
 };
-pub use agents::{Agent, SIGNED_LIMIT};
+pub use agents::{Agent, SIGNED_LIMIT, SignedOutcome, read_agent_cursor};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

@@ -11,7 +11,7 @@ pub use context::{ContextItem, ContextPack, ContextPolicy, ContextWarning};
 pub use diagnose::Diagnosis;
 pub use load_status::{
     Agent, EvidenceCapacity, EvidenceReceipt, LoadEvidence, LoadStatus, SIGNED_LIMIT,
-    SessionReport, StoredEvidence,
+    SessionReport, SignedOutcome, StoredEvidence, read_agent_cursor,
 };
 pub use query::MemorySummary;
 
@@ -49,7 +49,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if !(0..=6).contains(&version) {
+        if !(0..=7).contains(&version) {
             return Err(Error::DatabaseIncompatible);
         }
         if version == 0 {
@@ -72,7 +72,10 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         }
         if version < 6 {
             tx.execute_batch(include_str!("../migrations/006_agents.sql"))?;
-            tx.pragma_update(None, "user_version", 6)?;
+        }
+        if version < 7 {
+            tx.execute_batch(include_str!("../migrations/007_feedback.sql"))?;
+            tx.pragma_update(None, "user_version", 7)?;
         }
         // Also cover existing v6 stores. This optional lookup index adds
         // no new data fields or compatibility requirements for readers.

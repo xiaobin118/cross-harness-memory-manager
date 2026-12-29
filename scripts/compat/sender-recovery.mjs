@@ -84,7 +84,7 @@ async function attempt({env, project}, config, relay) {
   }
 }
 
-async function fixture(exe, ctx) {
+async function fixture(exe, ctx, setupExe = exe) {
   const {dir, env, project} = ctx;
   const state = join(dir, 'state');
   const directory = join(dir, 'sender');
@@ -127,13 +127,15 @@ async function fixture(exe, ctx) {
     assert.equal(json.schema_version, 1);
     return json;
   }
-  const {root:{id}} = await cli(['root','add','--harness','dsh','--path',root]);
-  await cli(['scan']);
+  // A pre-v7 receiver cannot open a database initialized by a v7 receiver.
+  const {root:{id}} = await cli(['root','add','--harness','dsh','--path',root], '', setupExe);
+  await cli(['scan'], '', setupExe);
   const status = async () => (await cli(['load-status','--authenticated-only'])).items[0];
-  const {memory_id, source_id, version, binding_position, accepts_evidence} = await status();
+  const {items:[{memory_id, source_id, version, binding_position, accepts_evidence}]} =
+    await cli(['load-status','--authenticated-only'], '', setupExe);
   assert(accepts_evidence);
   const hex = Buffer.from(publicKey.export({format:'jwk'}).x, 'base64url').toString('hex');
-  const {agent:{agent_id}} = await cli(['agent','grant','--root',id,'--public-key',hex]);
+  const {agent:{agent_id}} = await cli(['agent','grant','--root',id,'--public-key',hex], '', setupExe);
   const config = {directory, agentId:agent_id, signingKey, storageKey};
   const reports = sessions.map(session_id => ({schema_version:1, producer:'external', session_id,
     observations:[{memory_id, source_id, version, binding_position, kind:'tool-read'}]}));
@@ -253,7 +255,7 @@ if (process.send && process.argv[2] === '--sender') {
     if (process.argv[3]) {
       stage = 'legacy-setup';
       const legacyExe = resolve(process.argv[3]);
-      result.upgrade = await isolated('sender-upgrade', async ctx => upgrade(await fixture(exe, ctx), legacyExe));
+      result.upgrade = await isolated('sender-upgrade', async ctx => upgrade(await fixture(exe, ctx, legacyExe), legacyExe));
     }
     console.log(JSON.stringify({...result, passed:true}));
   } catch {

@@ -105,8 +105,13 @@ fn sanitized(text: &str) {
 }
 
 fn submit(f: &Fixture, input: &Value, success: bool) -> Value {
+    exchange(f, input, &["submit"], success)["receipt"].clone()
+}
+
+fn exchange(f: &Fixture, input: &Value, args: &[&str], success: bool) -> Value {
     let mut child = command(f)
-        .args(["submit", "--project", "demo"])
+        .args(args)
+        .args(["--project", "demo"])
         .spawn()
         .unwrap();
     child
@@ -128,7 +133,176 @@ fn submit(f: &Fixture, input: &Value, success: bool) -> Value {
     if !success {
         assert!(reply["error"].is_string());
     }
-    reply["receipt"].clone()
+    reply
+}
+
+fn digest(frame: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::new()
+        .chain_update(b"chm-evidence-v1\n")
+        .chain_update(frame["payload"].as_str().unwrap())
+        .finalize())
+}
+
+fn terminate(f: &Fixture, frame: &Value, success: bool) -> Value {
+    exchange(
+        f,
+        frame,
+        &["terminate", "--expected-digest", &digest(frame)],
+        success,
+    )
+}
+
+#[test]
+fn termination_requires_a_known_older_endpoint_and_the_original_authorized_frame() {
+    let (f, root, report) = fixture();
+    let a = Agent::grant(&f, &root, 70);
+    let original = a.sign(1, &report);
+    assert_eq!(terminate(&f, &original, false)["error"], "not-stale");
+    f.replace("dsh/topic.md", b"new");
+    f.run(&["scan"]);
+    assert_eq!(
+        exchange(&f, &original, &["submit"], false)["error"],
+        "stale-version"
+    );
+    assert_eq!(
+        exchange(
+            &f,
+            &original,
+            &["terminate", "--expected-digest", &"e".repeat(64)],
+            false
+        )["error"],
+        "invalid-input"
+    );
+    let mut bad = original.clone();
+    bad["signature"] = json!("0".repeat(128));
+    assert_eq!(terminate(&f, &bad, false)["error"], "agent-denied");
+    assert_eq!(
+        terminate(&f, &a.sign(2, &report), false)["error"],
+        "sequence-gap"
+    );
+    for (key, value) in [
+        ("version", json!(0)),
+        ("version", json!(9)),
+        ("binding_position", json!(0)),
+        ("binding_position", json!(9)),
+        ("memory_id", json!("other")),
+        ("source_id", json!("f".repeat(64))),
+    ] {
+        let mut mixed = report.clone();
+        let mut row = mixed["observations"][0].clone();
+        row[key] = value;
+        mixed["observations"].as_array_mut().unwrap().push(row);
+        assert_eq!(
+            terminate(&f, &a.sign(1, &mixed), false)["error"],
+            "invalid-input"
+        );
+    }
+    f.register("claude");
+    f.replace("claude/shared.md", b"other root");
+    f.run(&["scan"]);
+    let items = f.run(STATUS);
+    let other = items["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["root_id"] != root)
+        .unwrap();
+    let mut mixed = report.clone();
+    mixed["observations"]
+        .as_array_mut()
+        .unwrap()
+        .push(observation(other));
+    assert_eq!(
+        terminate(&f, &a.sign(1, &mixed), false)["error"],
+        "scope-mismatch"
+    );
+    assert_eq!(
+        f.run(&["agent", "list", "--project", "demo"])["items"][0]["last_seq"],
+        0
+    );
+    let terminal = terminate(&f, &original, true);
+    assert_eq!(
+        terminal,
+        json!({"schema_version":1,"termination":{
+        "agent_id":a.id,"sequence":1,"reason":"stale-version","payload_digest":digest(&original)}})
+    );
+    assert_eq!(terminate(&f, &original, true), terminal);
+    assert_eq!(exchange(&f, &original, &["submit"], true), terminal);
+    assert_eq!(exchange(&f, &original, &["serve"], true), terminal);
+    assert_eq!(
+        terminate(&f, &a.sign(1, &mixed), false)["error"],
+        "sequence-gap"
+    );
+    assert_eq!(f.run(LIST)["items"], json!([]));
+    f.run(&["agent", "revoke", "--project", "demo", "--agent", &a.id]);
+    assert_eq!(terminate(&f, &original, false)["error"], "agent-denied");
+    submit(&f, &original, false);
+}
+
+#[test]
+fn missing_input_is_not_terminal_but_a_reconfirmed_binding_supersedes_the_old_position() {
+    let (f, root, report) = fixture();
+    let a = Agent::grant(&f, &root, 72);
+    let frame = a.sign(1, &report);
+    fs::remove_file(f.dir().join("dsh/topic.md")).unwrap();
+    f.run(&["scan"]);
+    assert_eq!(terminate(&f, &frame, false)["error"], "invalid-input");
+    f.replace("dsh/topic.md", b"private-topic-canary");
+    f.run(&["scan"]);
+    let now = &f.run(STATUS)["items"][0];
+    assert_eq!(now["version"], report["observations"][0]["version"]);
+    assert_ne!(
+        now["binding_position"],
+        report["observations"][0]["binding_position"]
+    );
+    assert_eq!(
+        exchange(&f, &frame, &["submit"], false)["error"],
+        "stale-binding"
+    );
+    let end = terminate(&f, &frame, true);
+    assert_eq!(end["termination"]["reason"], "stale-binding");
+    assert_eq!(f.run(LIST)["items"], json!([]));
+    // Replaying the last confirmed frame requires no functioning ingress.
+    let ingress = rusqlite::Connection::open(f.dir().join("state/ingress.sqlite3")).unwrap();
+    ingress.pragma_update(None, "user_version", 99).unwrap();
+    assert_eq!(exchange(&f, &frame, &["submit"], true), end);
+}
+
+#[test]
+fn termination_and_submission_serialize_and_never_reclassify_committed_success() {
+    let (f, root, report) = fixture();
+    let a = Agent::grant(&f, &root, 71);
+    let success = a.sign(1, &report);
+    let first = submit(&f, &success, true);
+    f.replace("dsh/topic.md", b"new");
+    f.run(&["scan"]);
+    let replay = terminate(&f, &success, true);
+    assert_eq!(replay["receipt"]["payload_digest"], first["payload_digest"]);
+    assert_eq!(replay["receipt"]["inserted"], 0);
+    assert!(replay.get("termination").is_none());
+    let stale = a.sign(2, &report);
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let manager = scope.spawn(|| {
+            barrier.wait();
+            terminate(&f, &stale, true)
+        });
+        let sender = scope.spawn(|| {
+            barrier.wait();
+            exchange(&f, &stale, &["serve"], true)
+        });
+        let reply = sender.join().unwrap();
+        let terminal = manager.join().unwrap();
+        assert!(reply == terminal || reply["error"] == "stale-version");
+        assert_eq!(exchange(&f, &stale, &["submit"], true), terminal);
+    });
+    assert_eq!(f.run(LIST)["items"].as_array().unwrap().len(), 1);
+    let mut current = report;
+    current["observations"][0] = observation(&f.run(STATUS)["items"][0]);
+    assert_eq!(submit(&f, &a.sign(3, &current), true)["inserted"], 1);
+    assert_eq!(terminate(&f, &stale, false)["error"], "sequence-gap");
+    assert_eq!(f.run(STATUS)["items"][0]["authenticated_sessions"], 1);
 }
 
 #[test]

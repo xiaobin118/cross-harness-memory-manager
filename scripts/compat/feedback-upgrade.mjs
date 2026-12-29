@@ -54,7 +54,7 @@ async function check(old, schema) {
     await cp(state,backup,{recursive:true,errorOnExist:true,force:false});
     stage = 'upgrade-v'+schema;
     const {items} = await cli(current,status);
-    verifySchema(6);
+    verifySchema(7);
     assert.equal(items.length,1);
     const item = items[0];
     assert.equal(item.root_id,id);
@@ -69,7 +69,7 @@ async function check(old, schema) {
     assert.deepEqual(await cli(current,['audit']),audit);
     assert.equal((await cli(current,record,report)).receipt.inserted,schema===5 ? 0 : 1);
     await cli(old,status,'',true);
-    verifySchema(6);
+    verifySchema(7);
     stage = 'restore-v'+schema;
     await rename(state,join(dir,'upgraded'));
     await rename(backup,state);
@@ -79,7 +79,7 @@ async function check(old, schema) {
     await writeFile(join(root,'example.md'),'Synthetic updated note');
     await cli(old,['scan']);
     assert.equal((await cli(old,status)).items[0].version,version+1);
-    return {from:schema,to:6,historyPreserved:true,oldReaderRefused:true,
+    return {from:schema,to:7,historyPreserved:true,oldReaderRefused:true,
       restoredStatusAndAudit:true,restoredScanAdvanced:true};
   });
 }

@@ -33,6 +33,10 @@ pub enum Error {
     StaleVersion,
     #[error("a selected root needs a successful scan and delivery")]
     CaptureNotClean,
+    #[error("the reported binding position has been superseded")]
+    StaleBinding,
+    #[error("the signed report has no superseded endpoint")]
+    NotStale,
     #[error("delivery does not follow the confirmed stream prefix")]
     SequenceGap,
     #[error("source or project scope does not match")]
@@ -83,6 +87,8 @@ impl Error {
             Self::EventIdConflict => "event-id-conflict",
             Self::StaleVersion => "stale-version",
             Self::CaptureNotClean => "capture-not-clean",
+            Self::StaleBinding => "stale-binding",
+            Self::NotStale => "not-stale",
             Self::SequenceGap => "sequence-gap",
             Self::ScopeMismatch => "scope-mismatch",
             Self::KeyLocked => "key-locked",
