@@ -1,5 +1,7 @@
 # M3 · Windows 和 Linux 的记忆加载验收
 
+这里保留 M3 当时的验证范围。后续已补齐 [DSH 完整宿主](dsh-host.md)和[独立 Linux 内核上的 Claude Code](linux-claude.md)。最新结论见[适配器矩阵](adapter-support.md)。
+
 基线为 CHM `e8bd050`。本轮只增加可选探针和文档，未调整适配器权限。见[实际 JSON](compatibility-m3.json)与[路径和能力矩阵](adapter-support.md)。
 
 ## 测到了什么

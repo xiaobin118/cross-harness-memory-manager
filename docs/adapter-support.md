@@ -29,12 +29,12 @@
 
 ## 证据边界
 
-**fixture 解析通过**。Windows 与 Ubuntu 的适配器测试覆盖文件发现、原始字节、能力限制和项目隔离。库测试另验证读取过程中等长替换和重试耗尽。实际会话证据见 [M3 复现说明](harness-compatibility.md)。
+**fixture 解析通过**。Windows 与 Ubuntu 的适配器测试覆盖文件发现、原始字节、能力限制和项目隔离。库测试另验证读取过程中等长替换和重试耗尽。首轮请求证据见 [M3 复现说明](harness-compatibility.md)及 [M4 实测结果](compatibility-m4.json)。
 
 | 来源 | fixture 解析 | 真实文件兼容 | 真实 harness 加载 |
 | --- | --- | --- | --- |
-| DSH 项目 topic | 通过 | 固定提交的 `memory_write` 生成并更新 `caching.md`，CHM 身份稳定 | 仅验证插件 `agent/pre-step` 注入，宿主未验证 |
-| Claude Code | 通过，独占目标可回写和撤销 | 未运行原生生成器 | Windows 2.1.220 首轮含索引，未含单独或被链接的 `shared.md` 正文 |
+| DSH 项目 topic | 通过 | 固定提交的 `memory_write` 生成并更新 `caching.md`，CHM 身份稳定 | [DSH 0.1.0-rc.8 完整 headless 宿主](dsh-host.md)在 Windows 和 Ubuntu 已分开验证首轮注入和 `memory_read` 返回正文 |
+| Claude Code | 通过，独占目标可回写和撤销 | 未运行原生生成器 | 2.1.220 在 Windows 和[独立 Linux 虚拟机](linux-claude.md)首轮含索引，未含单独或被链接的 `shared.md` 正文 |
 | Codex | 通过，CHM 只读导入并密封 `MEMORY.md` | 未运行原生生成器 | 0.153.4 显式启用后首轮含摘要，未含手册正文 |
 
 ### 任务 8 的验收记录

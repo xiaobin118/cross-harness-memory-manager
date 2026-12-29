@@ -4,7 +4,7 @@
 
 **当前分支已完成任务 1–12 的本地 CLI 验收。** CLI 可以登记和监听根目录、离线采集、恢复队列、按项目检索、诊断和导出上下文。冲突裁决和管理器独占的 Claude Markdown 回写均可审计。参见[适配器支持矩阵](docs/adapter-support.md)。
 
-**Windows 与 Linux 兼容性**见[隔离会话验收](docs/harness-compatibility.md)。Claude Code 首轮加载了索引，单独发布的 `shared.md` 正文未自动进入首轮。Codex 启用记忆后加载了摘要。DSH 已验证上游插件钩子，尚缺完整宿主会话。
+[Windows 与 Linux 验收](docs/adapter-support.md)覆盖 DSH 完整 headless 宿主、Claude Code 和 Codex。`memory load-status` 分开报告文件发布、会话加载和工具读取。只发布 `shared.md` 不保证新会话首轮出现正文。
 
 ## 从哪里开始
 
@@ -42,6 +42,7 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 ```sh
 chm --state-dir STATE --json memory search 缓存 --project demo
 chm --state-dir STATE --json memory diagnose --project demo
+chm --state-dir STATE --json memory load-status --project demo
 chm --state-dir STATE memory context --project demo --ids MEM --format md
 chm --state-dir STATE --json memory context --project demo --ids MEM --max-items 5 --max-bytes 16384
 ```
@@ -83,7 +84,7 @@ chm --state-dir STATE --json memory recover
 
 [快照库](src/vault.rs) 通过 RustCrypto XChaCha20-Poly1305 在内存中加密，再持久化不可覆盖的快照。事件只需保存敏感引用中的 `blob_ref` 与 `ciphertext_hash`。恢复时会核对整个封装的摘要并验证密文与快照标识。密钥锁定、密钥不可用、快照缺失和认证失败使用不同错误码。遇到这些错误时，调用方应保留原处理位置。
 
-[系统密钥提供器](src/keys.rs) 使用系统用户凭据库，显式初始化与解锁分开。测试仅注入合成密钥，已覆盖进程退出后的日志、引用与临时文件检查、中央游标的事务回滚、离线队列重放及丢失确认后的重试。SQLite、WAL 和 FTS 均检查过合成敏感标记。真实系统密钥库往返和断电恢复仍待验证。
+[系统密钥提供器](src/keys.rs) 使用系统用户凭据库，显式初始化与解锁分开。[Windows 和 Linux 凭据库往返](docs/system-keys.md)、强制终止监听进程、快照缺失和密文损坏均已测试。未测试物理掉电。有关外部观测的来源、有效期和权限限制，见[加载状态诊断](docs/load-status.md)。
 
 ## 中央事件库
 

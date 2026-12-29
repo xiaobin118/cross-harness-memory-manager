@@ -30,11 +30,12 @@ Rust 工程、CLI、数据库迁移和集成测试均在仓库内。使用临时
 
 ## 核对开发基线
 
-先读[开发交接](HANDOFF.md)。任务 1–8 已合入 `main`。以下开发分支包含任务 9–12 和 [Windows 与 Linux 兼容性验收](docs/harness-compatibility.md)。请在干净工作区切换分支。
+先读[开发交接](HANDOFF.md)。`main` 包含任务 1–12、[会话兼容性](docs/adapter-support.md)、[加载状态诊断](docs/load-status.md)和[凭据库验收](docs/system-keys.md)。在干净工作区同步主分支。
 
 ```sh
 git fetch origin
-git switch dev/harness-compatibility
+git switch main
+git pull --ff-only
 git status --short --branch
 ```
 
@@ -42,7 +43,7 @@ git status --short --branch
 
 ```sh
 cargo +stable test --locked --test adapters --test cli_loop
-cargo +stable test --locked --test search_scoped --test diagnose --test context --test context_cli
+cargo +stable test --locked --test search_scoped --test diagnose --test context --test context_cli --test load_status
 cargo +stable run --locked -- memory context --help
 ```
 
