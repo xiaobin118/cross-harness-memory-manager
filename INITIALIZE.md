@@ -39,12 +39,21 @@ git pull --ff-only
 git status --short --branch
 ```
 
+要验收 [M5](docs/session-evidence.md)，在干净工作区切换到 `dev/session-evidence`。使用全新测试状态目录，避免让旧客户端继续访问已升级的数据库。
+
 在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
 
 ```sh
 cargo +stable test --locked --test adapters --test cli_loop
 cargo +stable test --locked --test search_scoped --test diagnose --test context --test context_cli --test load_status
 cargo +stable run --locked -- memory context --help
+```
+
+M5 分支额外运行以下命令。
+
+```sh
+cargo +stable test --locked --test evidence --test evidence_schema
+cargo +stable run --locked -- memory evidence --help
 ```
 
 手动验证时按 [README](README.md) 显式提供临时状态目录和根目录。交接时分别记录 fixture、上游文件兼容和真实会话加载的证据。

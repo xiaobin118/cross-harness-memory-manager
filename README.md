@@ -6,6 +6,8 @@
 
 [Windows 与 Linux 验收](docs/adapter-support.md)覆盖 DSH 完整 headless 宿主、Claude Code 和 Codex。`memory load-status` 分开报告文件发布、会话加载和工具读取。只发布 `shared.md` 不保证新会话首轮出现正文。
 
+**M5 跨会话证据**可以显式保存和撤销使用观测。先阅读[接入与保留规则](docs/session-evidence.md)。首次打开中央库会自动升至 v5，旧版 CLI 无法读取升级后的数据库。建议先用临时目录试用。
+
 ## 从哪里开始
 
 新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，了解当前基线和隔离验收方法。
@@ -43,6 +45,7 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 chm --state-dir STATE --json memory search 缓存 --project demo
 chm --state-dir STATE --json memory diagnose --project demo
 chm --state-dir STATE --json memory load-status --project demo
+chm --state-dir STATE --json memory evidence list --project demo
 chm --state-dir STATE memory context --project demo --ids MEM --format md
 chm --state-dir STATE --json memory context --project demo --ids MEM --max-items 5 --max-bytes 16384
 ```

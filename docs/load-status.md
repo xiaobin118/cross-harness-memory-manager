@@ -5,7 +5,7 @@ chm --state-dir STATE --json memory load-status --project demo
 chm --state-dir STATE --json memory load-status --project demo --evidence-stdin < observed.json
 ```
 
-第一条命令读取最近一次采集和发布记录，按记忆和来源排序。需要反映外部编辑时请先扫描。第二条命令将本次探针报告与同一项记录匹配。使用独立状态目录，勿向该管道传入密钥。
+第一条命令按记忆和来源列出最近一次采集、发布和[已保存的有效会话观测](session-evidence.md)。需要反映外部编辑时请先扫描。第二条命令额外叠加一次性观测。使用独立状态目录，勿向该管道传入密钥。
 
 | 字段 | 有证据时 | 判定条件 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ chm --state-dir STATE --json memory load-status --project demo --evidence-stdin 
 | `session_loaded` | `reported` | 调用方报告已在会话上下文中直接观察到该版本的正文。仅出现索引、路径或摘要不能证明所指向的正文已加载。 |
 | `tool_read` | `reported` | 调用方报告工具成功返回正文。发起调用或请求失败均不计。 |
 
-缺少对应证据为 `unknown`。三列互不推导。结果按端点和版本汇总，不能证明两次观测属于同一会话，也不能证明模型采纳了内容。实测判定逻辑见 [DSH 完整宿主探针](../scripts/compat/dsh-host.mjs)。
+缺少对应证据为 `unknown`。三列互不推导。`recorded_sessions` 是该端点当前有效的持久化会话数，不计本次临时观测。汇总结果不能证明两种行为属于同一会话，可用 `memory evidence list --project demo --session SESSION_REF` 查询明细。实测判定逻辑见 [DSH 完整宿主探针](../scripts/compat/dsh-host.mjs)。
 
 ## 探针如何提供报告
 
@@ -36,7 +36,7 @@ chm --state-dir STATE --json memory load-status --project demo --evidence-stdin 
 
 - `kind` 仅接受 `session-loaded` 和 `tool-read`。输入上限 64 KiB，必须为单个 JSON 对象，观测数组不能为空。拒绝附加字段与 `--key-stdin` 混用。
 - 项目、来源、中央版本及绑定事件位置须同时匹配。旧版本、已撤销的绑定、冲突、待处理输入、受限来源、重复登记或无法确认来源时拒绝观测，整批失败不输出部分结果。
-- 诊断不解锁密钥，不输出正文、路径、指纹或会话 ID。外部报告只在当前调用中生效，不写入事件库，不改变导出或写回权限。调用方可以伪造报告，`reported` 仅表示报告和定位字段匹配。请只使用受信任探针的结果。
+- 诊断不解锁密钥，不输出正文、路径、指纹或原始会话 ID。`--evidence-stdin` 只在当前调用中生效。要保留会话观测，请显式使用 [memory evidence record](session-evidence.md)。报告不改变导出或写回权限。调用方可以伪造报告，`reported` 仅表示报告和定位字段匹配。请只使用受信任探针的结果。
 
 ## M2、M3 集成评审
 

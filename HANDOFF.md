@@ -1,4 +1,4 @@
-# 开发交接 · 加载诊断和恢复验证
+# 开发交接 · M5 跨会话证据
 
 ## 当前基线
 
@@ -50,8 +50,12 @@ cargo +stable build --release --locked --offline
 
 M4 常规测试在 Windows x64、Rust 1.95.0 上通过 180 项，Ubuntu 24.04.2（WSL2）、Rust 1.101.0 上通过 179 项。两端另外显式执行了默认忽略的[系统凭据测试](docs/system-keys.md)。受限环境可能拒绝创建链接或设置 DACL。项目检索的初始性能结果和复现程序见[检索基准](docs/retrieval-baseline.md)。
 
-## M4 集成结果与下一步
+## M4 集成结果
 
 [兼容性矩阵](docs/adapter-support.md)和[实测记录](docs/compatibility-m4.json)分别标注 fixture、上游文件和真实会话。DSH 已用完整 headless 宿主验证相关性注入及工具读取。Claude Code 在 Windows 和独立 Linux 虚拟机上均只自动带入索引。Codex 显式启用后带入摘要。不要把投影收据或 context 的 candidate 当作会话证据。
 
-下一步可补充新版本兼容性矩阵与真实断电恢复实验。当前加载观测只在调用中使用，不做长期追踪。若需要持续采集，先设计可信来源、会话关联、保留期和撤销规则。
+## M5 会话证据
+
+`dev/session-evidence` 基于 `63c12bf`。见[会话证据](docs/session-evidence.md)和[DSH 自动反馈](docs/dsh-host.md)。证据只在显式提交后保存，每项目最多 4096 条。30 天后查询忽略过期记录，成功写入或主动清理时删除。旧版中央库在首次打开时升级至 v5，采集队列结构保持不变。
+
+本轮 [验收 JSON](docs/compatibility-m5.json) 记录 Windows 和 Linux 的本地测试结果。后续工作可评估生产环境探针身份认证与跨设备撤销。当前范围只接收本地调用方声明，不安装后台钩子，未验证模型采纳、掉电恢复或跨设备同步。
