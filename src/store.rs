@@ -1,10 +1,12 @@
 //! Append-only central log and transactional, rebuildable read models.
 mod audit;
+mod context;
 mod diagnose;
 mod event;
 mod materialize;
 mod query;
 pub use audit::AuditEvent;
+pub use context::{ContextItem, ContextPack, ContextWarning};
 pub use diagnose::Diagnosis;
 pub use query::MemorySummary;
 

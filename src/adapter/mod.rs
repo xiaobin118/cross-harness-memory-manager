@@ -101,7 +101,7 @@ pub(crate) fn file_key(file: &File) -> io::Result<(u64, u64)> {
     Ok((meta.dev(), meta.ino()))
 }
 
-const RULE_VERSION: u32 = 1;
+pub(crate) const RULE_VERSION: u32 = 1;
 
 /// All currently supported roles use whole UTF-8 Markdown. Keep the raw
 /// snapshot for byte preconditions, normalizing only CRLF for comparison.
