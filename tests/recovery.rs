@@ -292,6 +292,38 @@ fn assert_private_queue(f: &Fixture) {
 }
 
 #[test]
+fn corrupted_sealed_snapshot_blocks_later_versions_until_restored() {
+    let f = Fixture::new();
+    f.write(PRIVATE);
+    assert_eq!(f.collector().capture(f.root.id()).unwrap().queued, 1);
+    let entry = fs::read_dir(f.state.join("vault"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert!(entry.file_name().to_str().unwrap().starts_with("sealed-"));
+    let original = fs::read(entry.path()).unwrap();
+    let newer = "api_key=synthetic-second";
+    f.write(newer);
+    assert_eq!(f.collector().capture(f.root.id()).unwrap().queued, 1);
+    fs::write(entry.path(), &original[..original.len() / 2]).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            f.collector().recover(),
+            Err(Error::AuthenticationFailed)
+        ));
+        assert_eq!(f.collector().pending().unwrap(), 2);
+        assert!(f.store().memories(None).unwrap().is_empty());
+    }
+    fs::write(entry.path(), original).unwrap();
+    assert_eq!(f.collector().recover().unwrap().delivered, 2);
+    assert_eq!(f.collector().recover().unwrap().delivered, 0);
+    assert_eq!(f.collector().pending().unwrap(), 0);
+    assert_eq!(f.history(), [PRIVATE, newer]);
+    assert!(f.store().search("demo", "synthetic").unwrap().is_empty());
+}
+
+#[test]
 fn capture_while_locked_advances_no_sequence_and_reports_a_gap() {
     let f = Fixture::new();
     f.write(PRIVATE);

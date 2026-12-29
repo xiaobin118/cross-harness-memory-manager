@@ -169,22 +169,21 @@ fn one_unavailable_root_does_not_block_other_captures() {
     assert_eq!(f.run(&["list"])["memories"].as_array().unwrap().len(), 1);
 }
 
-#[test]
-fn foreground_watch_delivers_queued_edits_after_a_central_outage() {
+struct Running(std::process::Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn offline_watch(f: &Fixture) -> (Running, impl Fn() -> Value) {
     use std::{
         io::{BufRead, BufReader},
-        process::{Child, Stdio},
+        process::Stdio,
         sync::mpsc,
         time::{Duration, Instant},
     };
-    struct Running(Child);
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-    let f = Fixture::new();
     let db = f.0.path().join("state/memory.sqlite3");
     fs::create_dir(&db).unwrap();
     let mut child = Running(
@@ -213,7 +212,7 @@ fn foreground_watch_delivers_queued_edits_after_a_central_outage() {
         }
     });
     let deadline = Instant::now() + Duration::from_secs(30);
-    let next = || {
+    let next = move || {
         let line = recv
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .unwrap();
@@ -224,6 +223,14 @@ fn foreground_watch_delivers_queued_edits_after_a_central_outage() {
     };
     // Wait for the actual failed delivery, not a guessed amount of time.
     assert_eq!(next()["delivery_error"], "database");
+    (child, next)
+}
+
+#[test]
+fn foreground_watch_delivers_queued_edits_after_a_central_outage() {
+    let f = Fixture::new();
+    let db = f.0.path().join("state/memory.sqlite3");
+    let (child, next) = offline_watch(&f);
     f.write("fixturesecond");
     fs::remove_dir(&db).unwrap();
     loop {
@@ -237,6 +244,49 @@ fn foreground_watch_delivers_queued_edits_after_a_central_outage() {
     }
     drop(child);
     assert_eq!(f.run(&["list"])["memories"][0]["version"], 2);
+}
+
+#[test]
+fn killed_watch_retains_the_original_event_until_its_snapshot_returns() {
+    let f = Fixture::new();
+    let state = f.0.path().join("state");
+    let (mut child, _reports) = offline_watch(&f);
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    let db = state.join("memory.sqlite3");
+    fs::remove_dir(&db).unwrap();
+    let queue = Connection::open(state.join("ingress.sqlite3")).unwrap();
+    let pending = || {
+        queue
+            .query_row(
+                "SELECT event_id FROM outbox WHERE acknowledged=0",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let event = pending();
+    let vault = state.join("vault");
+    let backup = state.join("offline-vault");
+    fs::rename(&vault, &backup).unwrap();
+    f.write("fixturesecond");
+    assert_eq!(f.invoke(&["recover"], false)["error"], "snapshot-missing");
+    assert_eq!(pending(), event);
+    assert!(f.run(&["list"])["memories"].as_array().unwrap().is_empty());
+
+    fs::rename(backup, vault).unwrap();
+    assert_eq!(f.run(&["recover"])["recovery"]["delivered"], 2);
+    assert_eq!(f.run(&["recover"])["recovery"]["delivered"], 0);
+    assert_eq!(f.run(&["list"])["memories"][0]["version"], 2);
+    let central = Connection::open(db).unwrap();
+    let first: String = central
+        .query_row(
+            "SELECT event_id FROM events ORDER BY position LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(first, event);
 }
 
 #[test]
