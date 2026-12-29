@@ -187,7 +187,7 @@ fn dependency_policy_is_rechecked_for_new_frames_and_existing_observations() {
     let mut collector = Collector::open(&state, &vault).unwrap();
     let send =
         |seq| store.submit_evidence("demo", signer.sign(seq, &report).to_string().as_bytes());
-    assert_eq!(send(1).unwrap().inserted, 1);
+    assert!(matches!(send(1).unwrap(), chm::store::SignedOutcome::Receipt(r) if r.inserted == 1));
     let denied = |reason| {
         let item = m.status(&store);
         assert_eq!(item.file_published, "confirmed");
@@ -222,7 +222,7 @@ fn dependency_policy_is_rechecked_for_new_frames_and_existing_observations() {
     denied("changed-revision");
     // An exact retry only acknowledges a committed frame. It cannot turn the
     // retained row back into evidence for a new parent revision.
-    assert_eq!(send(1).unwrap().inserted, 0);
+    assert!(matches!(send(1).unwrap(), chm::store::SignedOutcome::Receipt(r) if r.inserted == 0));
     m.f.replace("dsh/a.md", b"apricot-marker");
     collector.scan(None).unwrap();
     denied("changed-revision");
