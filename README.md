@@ -6,6 +6,8 @@
 
 ## 从哪里开始
 
+新协作者先看[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)，里面有本机环境检查、首个 PR 的目标与验收条件。
+
 1. 阅读[已批准的记忆管理架构](docs/superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)。第 19–26 节描述中央存储、Mermaid 架构、事件日志、冲突、回写和离线恢复；第 11.1 节规定敏感快照的加密边界。
 2. 按[本地 CLI 实施计划](docs/superpowers/plans/2026-12-29-local-memory-feedback-loop.md)开发。任务 1 从匿名夹具和 adapter 能力矩阵开始。任务 8 给出了端到端验收命令和预期结果。
 3. [早期通用管理器草案](docs/superpowers/specs/2026-12-29-cross-harness-manager-design.md)保留了范围演进的背景。当前开发以记忆管理架构和 CLI 计划为准。
