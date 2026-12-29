@@ -1,0 +1,24 @@
+# 本地记忆适配器 · 规则 v1
+
+`--path` 直接指定表中的记忆目录，`--project` 是用户提供的项目 ID。只检查登记的根，不猜测 HOME、仓库映射或加载优先级。下表为合成样本的验收范围。所有条目均以整个文件为单位，不拆段、不改换行。
+
+| 来源与版本依据 | 根和相对路径 | fixture 与能力 |
+| --- | --- | --- |
+| DSH · [NattoCB/dsh-plugin-memory 0.1.0-rc.1](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/README.md) · [枚举](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/store.js#L89-L119)和[写入规则](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/index.js#L249-L295) | `<cwd>/.dsh/memory/` 第一层的 `<topic>.md`，索引指针可选 | `dsh/caching.md` 只读。保守排除隐藏文件、`MEMORY.md`、`profile.md`、`YYYY-MM-DD.md` 日志，仅列清单。上游用 writeFile，rename 是额外模拟。 |
+| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。只有显式声明由管理器拥有的绑定可在内存渲染。文件名不证明所有权。不改索引，不写盘，不保证自动加载。 |
+| Codex · [rust-v0.153.4 根目录](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/read/src/lib.rs) · [生成格式](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/templates/memories/consolidation.md) | `$CODEX_HOME/memories/` 下的 `MEMORY.md` 与 `memory_summary.md` | `codex/MEMORY.md` 为生成的检索手册，`codex/memory_summary.md` 为 v1 导航摘要，均只读。 |
+| Codex · [同版本正文与单次摘要](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/src/storage.rs) | 同根的 `raw_memories.md` 和 `rollout_summaries/*.md` | `codex/raw_memories.md` 为聚合正文，`codex/rollout_summaries/demo.md` 为单次摘要，均只读。项目标签不代表已按线程过滤。 |
+
+未知文件为 `inventory-only`，不导入正文。只遍历上表约定的层级，不递归进入 .git、skills 或私有存储。发现链接时拒绝扫描，避免通过别名跨根取数。支持 UTF-8 路径及 Markdown。所有 fixture 位于 `tests/fixtures/`，均为匿名节选，不是用户记忆。
+
+## 多个 agent 读取同一目录时
+
+- 参考 [LangGraph 的命名空间和键](https://docs.langchain.com/oss/python/langgraph/stores)，根 ID 取自版本化元组 `(harness, project, 规范化绝对目录)`，`SourceId` 再加入相对文件路径。对元组的 JSON 字节计算 SHA-256。重复登记幂等，跨项目、跨 harness 不自动共享身份。替换同一路径保留 ID，移动根或重命名到新路径会生成新 ID。
+- 参考 [Syncthing 的文件与内容标识](https://docs.syncthing.net/specs/bep-v1.html)，指纹只对读出的原始字节计算 SHA-256。操作系统文件编号仅用于单次扫描去重和读取前后比较。硬链接按相对路径排序选第一项，别名集合变化时代表路径可能改变。
+- 每次读取重新检查父目录，比较打开的文件与再次打开的路径所指的文件编号、长度和修改时间。变化或暂时缺失最多尝试三次。根不可用、条目缺失和读取不稳定分别报错，调用方不能据此直接推进游标。元数据检查无法保证并发原地改写时得到原子快照。
+- `--state-dir` 默认是当前目录的 `.chm`。根登记用文件锁和临时文件替换，只保存端点元数据。使用隔离的状态目录，勿将其放入记忆根。
+
+## 证据边界
+
+- **fixture 解析通过**。在 Windows x64、Rust stable 1.95 上用 `cargo +stable test --test adapters` 验证手工登记后的文件发现、原始字节和能力限制。`cargo +stable test --lib` 另验证读取过程中等长替换和重试耗尽。未验证完整原生语义、插件注入或多文件一致性。
+- **真实 harness 加载**三者均未验证。需要分别在隔离配置中用对应版本启动新会话，记录实际检索或加载该样本的证据。未验证 DSH 写入、Claude 回写或 Codex 再生成。
