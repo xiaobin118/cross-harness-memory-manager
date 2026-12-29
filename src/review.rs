@@ -193,6 +193,16 @@ pub struct Resolution {
 }
 
 impl Resolution {
+    pub(crate) fn selected_source(&self) -> Option<&str> {
+        let id = self.selected_conflict()?;
+        self.inputs
+            .branches
+            .iter()
+            .find(|b| b.conflict_id == id)?
+            .source_id
+            .as_deref()
+    }
+
     pub(crate) fn selected_conflict(&self) -> Option<&str> {
         match &self.take {
             Take::Source(id) => Some(id),

@@ -1,9 +1,11 @@
 //! Append-only central log and transactional, rebuildable read models.
 mod audit;
+mod diagnose;
 mod event;
 mod materialize;
 mod query;
 pub use audit::AuditEvent;
+pub use diagnose::Diagnosis;
 pub use query::MemorySummary;
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};

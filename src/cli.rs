@@ -23,7 +23,7 @@ pub struct Cli {
     pub json: bool,
     /// Supply exactly 32 random key bytes via stdin, then close the pipe.
     /// The first vault command associates this state directory with the key.
-    /// Root and audit ignore this option. Incompatible with --take text.
+    /// Root, audit and diagnose ignore this option. Incompatible with --take text.
     #[arg(long, global = true)]
     key_stdin: bool,
     #[command(subcommand)]
@@ -58,6 +58,11 @@ enum Memory {
     Recover,
     /// List redacted events in commit order, including review and write links.
     Audit,
+    /// Report project-scoped conflicts, export blockers and byte-identical entries.
+    Diagnose {
+        #[arg(long)]
+        project: String,
+    },
     /// List current revisions, optionally limited to a registered project.
     List {
         #[arg(long)]
@@ -236,11 +241,13 @@ impl Cli {
                 *once,
             );
         }
-        // Auditing requires only opaque event metadata, even if the caller
-        // has lost the data key. Never provision a key just to view events.
-        if matches!(command, Memory::Audit) {
+        // Read-only reports never provision a key or unlock sealed snapshots.
+        if matches!(command, Memory::Audit | Memory::Diagnose { .. }) {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
+            if let Memory::Diagnose { project } = command {
+                return self.print_result("items", store.diagnose(project)?);
+            }
             return self.print_result("events", store.audit()?);
         }
         let vault = open_vault(&state, self.key_stdin)?;
@@ -280,6 +287,7 @@ impl Cli {
             | Memory::Scan { .. }
             | Memory::Watch { .. }
             | Memory::Recover
+            | Memory::Diagnose { .. }
             | Memory::Audit => {
                 unreachable!("handled before the general command dispatcher")
             }
