@@ -1,22 +1,25 @@
 //! A projection receipt only proves publication. Caller observations are
 //! scoped to one binding watermark and never enter the durable event log.
+mod history;
 use super::{Store, diagnose};
 use crate::{
     Error, Result, collector,
     model::{Harness, project_scope},
     registry,
 };
-use serde::{Deserialize, Serialize};
+pub use history::{EvidenceReceipt, SessionReport, StoredEvidence};
+use rusqlite::{Transaction, TransactionBehavior};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::HashMap, io::Read};
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Kind {
     SessionLoaded,
     ToolRead,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Observation {
     memory_id: String,
@@ -35,14 +38,18 @@ pub struct LoadEvidence {
 
 impl LoadEvidence {
     pub fn read(input: impl Read) -> Result<Self> {
-        const LIMIT: u64 = 64 * 1024;
-        let mut bytes = Vec::new();
-        input.take(LIMIT + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > LIMIT {
-            return Err(Error::InvalidInput);
-        }
-        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidInput)
+        read_input(input)
     }
+}
+
+fn read_input<T: DeserializeOwned>(input: impl Read) -> Result<T> {
+    const LIMIT: u64 = 64 * 1024;
+    let mut bytes = Vec::new();
+    input.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(Error::InvalidInput);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| Error::InvalidInput)
 }
 
 #[derive(Serialize)]
@@ -56,6 +63,33 @@ pub struct LoadStatus {
     pub session_loaded: &'static str,
     pub tool_read: &'static str,
     pub accepts_evidence: bool,
+    pub recorded_sessions: usize,
+}
+
+struct Endpoints {
+    items: Vec<LoadStatus>,
+    positions: HashMap<String, usize>,
+}
+
+impl Endpoints {
+    fn matching(&self, event: &Observation) -> Option<usize> {
+        let &index = self.positions.get(&event.source_id)?;
+        let item = &self.items[index];
+        (item.accepts_evidence
+            && item.memory_id == event.memory_id
+            && item.version == event.version
+            && item.binding_position == event.binding_position)
+            .then_some(index)
+    }
+}
+
+impl LoadStatus {
+    fn apply(&mut self, kind: Kind) {
+        match kind {
+            Kind::SessionLoaded => self.session_loaded = "reported",
+            Kind::ToolRead => self.tool_read = "reported",
+        }
+    }
 }
 
 impl<K> Store<'_, K> {
@@ -64,6 +98,35 @@ impl<K> Store<'_, K> {
         project: &str,
         evidence: Option<LoadEvidence>,
     ) -> Result<Vec<LoadStatus>> {
+        self.with_endpoints(
+            project,
+            TransactionBehavior::Deferred,
+            |tx, scope, mut endpoints| {
+                history::aggregate(tx, scope, &mut endpoints)?;
+                if let Some(report) = evidence {
+                    if report.schema_version != registry::SCHEMA_VERSION
+                        || report.observations.is_empty()
+                    {
+                        return Err(Error::InvalidInput);
+                    }
+                    for event in report.observations {
+                        let index = endpoints.matching(&event).ok_or(Error::InvalidInput)?;
+                        endpoints.items[index].apply(event.kind);
+                    }
+                }
+                Ok(endpoints.items)
+            },
+        )
+    }
+
+    // Reuse the same policy, bindings and read snapshot for every evidence path.
+    // Recording reserves a writer before checking the current version.
+    fn with_endpoints<T>(
+        &self,
+        project: &str,
+        behavior: TransactionBehavior,
+        action: impl FnOnce(&Transaction<'_>, &str, Endpoints) -> Result<T>,
+    ) -> Result<T> {
         if project.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
@@ -78,7 +141,7 @@ impl<K> Store<'_, K> {
             .filter(|r| r.project() == project)
             .map(|r| (r.id(), r.harness()))
             .collect();
-        let tx = self.db.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.db, behavior)?;
         let reports: HashMap<_, _> = diagnose::reports(&tx, &scope, None, false)?
             .into_iter()
             .map(|d| (d.memory_id, d.reasons))
@@ -103,7 +166,7 @@ impl<K> Store<'_, K> {
                AND r.version=(SELECT MAX(version) FROM revisions WHERE memory_id=r.memory_id)
                ORDER BY b.memory_id,b.source_id",
             )?;
-            let mut rows = stmt.query([scope])?;
+            let mut rows = stmt.query([&scope])?;
             while let Some(row) = rows.next()? {
                 let memory_id: String = row.get(0)?;
                 let source_id: String = row.get(1)?;
@@ -124,30 +187,12 @@ impl<K> Store<'_, K> {
                     session_loaded: "unknown",
                     tool_read: "unknown",
                     accepts_evidence: reasons.is_empty() && (current || published),
+                    recorded_sessions: 0,
                 });
             }
         }
+        let result = action(&tx, &scope, Endpoints { items, positions })?;
         tx.commit()?;
-        if let Some(report) = evidence {
-            if report.schema_version != registry::SCHEMA_VERSION || report.observations.is_empty() {
-                return Err(Error::InvalidInput);
-            }
-            for event in report.observations {
-                let index = positions.get(&event.source_id).ok_or(Error::InvalidInput)?;
-                let item = &mut items[*index];
-                if !item.accepts_evidence
-                    || item.memory_id != event.memory_id
-                    || item.version != event.version
-                    || item.binding_position != event.binding_position
-                {
-                    return Err(Error::InvalidInput);
-                }
-                match event.kind {
-                    Kind::SessionLoaded => item.session_loaded = "reported",
-                    Kind::ToolRead => item.tool_read = "reported",
-                }
-            }
-        }
-        Ok(items)
+        Ok(result)
     }
 }

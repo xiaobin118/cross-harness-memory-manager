@@ -4,7 +4,7 @@ use chm::collector::Collector;
 use chm::model::{Harness, RegisteredRoot};
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
-use chm::store::{LoadEvidence, MemorySummary, Store};
+use chm::store::{LoadEvidence, MemorySummary, SessionReport, Store};
 use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -59,6 +59,9 @@ enum Memory {
     Recover,
     /// List redacted events in commit order, including review and write links.
     Audit,
+    /// Record, inspect or forget local session evidence.
+    #[command(subcommand)]
+    Evidence(Evidence),
     /// Report project-scoped conflicts, export blockers and byte-identical entries.
     Diagnose {
         #[arg(long)]
@@ -116,6 +119,34 @@ enum Memory {
     Apply { plan_id: String },
     /// Preview a reverse projection. Apply the returned plan to restore it.
     Undo { operation_id: String },
+}
+
+#[derive(Subcommand)]
+enum Evidence {
+    /// Read one session report from stdin and persist validated observations.
+    Record {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+    },
+    /// List unexpired observations, including stale revisions.
+    List {
+        #[arg(long)]
+        project: String,
+        #[arg(long, value_name = "SESSION_REF")]
+        session: Option<String>,
+    },
+    /// Remove this project's observations for one session reference.
+    Forget {
+        #[arg(long)]
+        project: String,
+        #[arg(long, value_name = "SESSION_REF")]
+        session: String,
+    },
+    /// Delete this project's expired observations.
+    PurgeExpired {
+        #[arg(long)]
+        project: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -243,7 +274,7 @@ impl Cli {
                 Memory::LoadStatus {
                     evidence_stdin: true,
                     ..
-                }
+                } | Memory::Evidence(Evidence::Record { .. })
             )
         {
             return Err(Error::InvalidInput);
@@ -287,10 +318,11 @@ impl Cli {
                 *once,
             );
         }
-        // Read-only reports never provision a key or unlock sealed snapshots.
+        // Metadata commands never provision a key or unlock sealed snapshots.
         if matches!(
             command,
             Memory::Audit
+                | Memory::Evidence(_)
                 | Memory::Diagnose { .. }
                 | Memory::LoadStatus { .. }
                 | Memory::Context { .. }
@@ -298,6 +330,23 @@ impl Cli {
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
+                Memory::Evidence(subcommand) => match subcommand {
+                    Evidence::Record { project } => {
+                        let report = SessionReport::read(std::io::stdin().lock())?;
+                        self.print_result("receipt", store.record_evidence(project, report)?)
+                    }
+                    Evidence::List { project, session } => {
+                        self.print_result("items", store.evidence(project, session.as_deref())?)
+                    }
+                    Evidence::Forget { project, session } => self.print_result(
+                        "receipt",
+                        json!({"deleted":store.forget_evidence(project,session)?}),
+                    ),
+                    Evidence::PurgeExpired { project } => self.print_result(
+                        "receipt",
+                        json!({"deleted":store.purge_expired_evidence(project)?}),
+                    ),
+                },
                 Memory::Diagnose { project } => {
                     self.print_result("items", store.diagnose(project)?)
                 }
@@ -373,6 +422,7 @@ impl Cli {
             | Memory::Recover
             | Memory::Diagnose { .. }
             | Memory::LoadStatus { .. }
+            | Memory::Evidence(_)
             | Memory::Context { .. }
             | Memory::Audit => {
                 unreachable!("handled before the general command dispatcher")

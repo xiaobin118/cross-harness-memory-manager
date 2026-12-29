@@ -9,7 +9,7 @@ mod query;
 pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextWarning};
 pub use diagnose::Diagnosis;
-pub use load_status::{LoadEvidence, LoadStatus};
+pub use load_status::{EvidenceReceipt, LoadEvidence, LoadStatus, SessionReport, StoredEvidence};
 pub use query::MemorySummary;
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};
@@ -46,7 +46,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if !(0..=4).contains(&version) {
+        if !(0..=5).contains(&version) {
             return Err(Error::DatabaseIncompatible);
         }
         if version == 0 {
@@ -63,7 +63,10 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         }
         if version < 4 {
             tx.execute_batch(include_str!("../migrations/004_projection.sql"))?;
-            tx.pragma_update(None, "user_version", 4)?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("../migrations/005_evidence.sql"))?;
+            tx.pragma_update(None, "user_version", 5)?;
         }
         tx.commit()?;
         Ok(Self { db, vault })

@@ -17,6 +17,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("project evidence limit reached, forget a session or purge expired evidence")]
+    EvidenceFull,
     #[error("target policy does not authorize a plaintext projection")]
     ProjectionDenied,
     #[error("database operation failed")]
@@ -69,6 +71,7 @@ impl From<rusqlite::Error> for Error {
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EvidenceFull => "evidence-full",
             Self::ProjectionDenied => "projection-denied",
             Self::Database => "database",
             Self::DatabaseIncompatible => "database-incompatible",

@@ -54,7 +54,9 @@ pub(super) fn refresh(db: &mut Connection, state: &Path, root: &str) -> Result<(
     central.busy_timeout(Duration::ZERO)?;
     if !matches!(
         central.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)),
-        Ok(4)
+        // Capture can precede Store::open. Both versions use the same
+        // bindings, revisions and operations even before the v5 migration.
+        Ok(4 | 5)
     ) {
         return Ok(());
     }
