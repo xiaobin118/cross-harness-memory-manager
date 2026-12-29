@@ -9,7 +9,7 @@
 | Codex · [rust-v0.153.4 根目录](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/read/src/lib.rs) · [生成格式](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/templates/memories/consolidation.md) | `$CODEX_HOME/memories/` 下的 `MEMORY.md` 与 `memory_summary.md` | `codex/MEMORY.md` 为生成的检索手册，`codex/memory_summary.md` 为 v1 导航摘要，均只读。 |
 | Codex · [同版本正文与单次摘要](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/src/storage.rs) | 同根的 `raw_memories.md` 和 `rollout_summaries/*.md` | `codex/raw_memories.md` 为聚合正文，`codex/rollout_summaries/demo.md` 为单次摘要，均只读。项目标签不代表已按线程过滤。 |
 
-未知文件为 `inventory-only`，不导入正文。只遍历上表约定的层级，不递归进入 .git、skills 或私有存储。发现链接时拒绝扫描，避免通过别名跨根取数。支持 UTF-8 路径及 Markdown。所有 fixture 位于 `tests/fixtures/`，均为匿名节选，不是用户记忆。
+未知文件为 `inventory-only`，不导入正文。只遍历上表约定的层级，不递归进入 .git、skills 或私有存储。登记路径各层及扫描范围内均拒绝符号链接和 Windows 重解析点。遇到系统路径别名时，请直接登记真实目录。支持 UTF-8 路径及 Markdown。所有 fixture 位于 `tests/fixtures/`，均为匿名节选，不是用户记忆。
 
 ## 多个 agent 读取同一目录时
 

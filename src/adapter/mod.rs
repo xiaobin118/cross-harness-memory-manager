@@ -14,6 +14,7 @@ use std::path::{Component, Path};
 use std::time::Duration;
 
 pub(crate) fn open_root(root: &RegisteredRoot) -> Result<Dir> {
+    root.validate_identity()?;
     let dir = Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())
         .map_err(|_| Error::RootUnavailable)?;
     let actual = dunce::canonicalize(root.path()).map_err(|_| Error::RootUnavailable)?;
@@ -99,15 +100,34 @@ fn access(harness: Harness, path: &Path) -> Access {
 }
 
 pub fn discover(root: &RegisteredRoot) -> Result<Vec<Descriptor>> {
+    discover_with(root, || {})
+}
+
+fn discover_with(
+    root: &RegisteredRoot,
+    mut after_enumeration: impl FnMut(),
+) -> Result<Vec<Descriptor>> {
+    retry(|| match discover_once(root, &mut after_enumeration) {
+        // A directory changed under us. Do not report a partial inventory or
+        // treat an editor's temporary filename as a confirmed deletion.
+        Err(Error::Missing) => Err(Error::Unstable),
+        result => result,
+    })
+}
+
+fn discover_once(
+    root: &RegisteredRoot,
+    after_enumeration: &mut impl FnMut(),
+) -> Result<Vec<Descriptor>> {
     let dir = open_root(root)?;
     let mut paths = Vec::new();
     for entry in dir.entries().map_err(|_| Error::RootUnavailable)? {
-        let path = std::path::PathBuf::from(entry?.file_name());
+        let path = std::path::PathBuf::from(entry.map_err(item_error)?.file_name());
         let meta = checked_metadata(&dir, &path)?;
         if meta.is_dir() {
             if root.harness == Harness::Codex && path == Path::new(codex::SUMMARIES) {
-                for file in dir.read_dir(&path)? {
-                    let child = path.join(file?.file_name());
+                for file in dir.read_dir(&path).map_err(item_error)? {
+                    let child = path.join(file.map_err(item_error)?.file_name());
                     if checked_metadata(&dir, &child)?.is_file() {
                         paths.push(child);
                     }
@@ -119,16 +139,39 @@ pub fn discover(root: &RegisteredRoot) -> Result<Vec<Descriptor>> {
     }
     // Keep a deterministic representative for hard links without holding
     // an open descriptor for every file in a large directory.
+    after_enumeration();
     paths.sort();
     let mut seen = HashSet::new();
     let mut items = Vec::new();
     for path in paths {
-        if seen.insert(file_key(&open_item(&dir, &path)?)?) {
+        if seen.insert(inventory_key(&dir, &path)?) {
             let access = access(root.harness, &path);
             items.push(Descriptor::new(root, path, access)?);
         }
     }
     Ok(items)
+}
+
+fn inventory_key(dir: &Dir, path: &Path) -> Result<(u64, u64)> {
+    let meta = checked_metadata(dir, path)?;
+    if !meta.is_file() {
+        return Err(Error::Unstable);
+    }
+    #[cfg(unix)]
+    {
+        use cap_std::fs::MetadataExt;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use cap_std::fs::{OpenOptions, OpenOptionsExt};
+        // FILE_READ_ATTRIBUTES suffices to identify aliases, even if reading
+        // the file body is denied.
+        let file = dir
+            .open_with(path, OpenOptions::new().access_mode(0x80))
+            .map_err(item_error)?;
+        Ok(file_key(&file.into_std())?)
+    }
 }
 
 pub fn read(item: &Descriptor) -> Result<SnapshotInput> {
@@ -139,15 +182,19 @@ fn read_with(item: &Descriptor, mut after_read: impl FnMut()) -> Result<Snapshot
     if item.access() == Access::InventoryOnly {
         return Err(Error::InventoryOnly);
     }
-    for attempt in 0..3 {
-        match read_once(item, &mut after_read) {
-            Err(Error::Missing | Error::Unstable) if attempt < 2 => {
+    retry(|| read_once(item, &mut after_read))
+}
+
+fn retry<T>(mut operation: impl FnMut() -> Result<T>) -> Result<T> {
+    for _ in 0..2 {
+        match operation() {
+            Err(Error::Missing | Error::Unstable) => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             result => return result,
         }
     }
-    unreachable!()
+    operation()
 }
 
 fn read_once(item: &Descriptor, after_read: &mut impl FnMut()) -> Result<SnapshotInput> {
@@ -181,9 +228,32 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn test_dir() -> tempfile::TempDir {
+        tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn rescan_if_save_renames_a_temporary_file_during_enumeration() {
+        let temp = test_dir();
+        let saving = temp.path().join("saving.tmp");
+        let path = temp.path().join("topic.md");
+        fs::write(&saving, b"new").unwrap();
+        let root = RegisteredRoot::new(Harness::Dsh, "demo", temp.path()).unwrap();
+        let mut scans = 0;
+        let items = discover_with(&root, || {
+            scans += 1;
+            if scans == 1 {
+                fs::rename(&saving, &path).unwrap();
+            }
+        })
+        .unwrap();
+        assert_eq!(scans, 2);
+        assert_eq!(read(&items[0]).unwrap().bytes, b"new");
+    }
+
     #[test]
     fn discard_replaced_handle_and_bound_retries() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = test_dir();
         let path = temp.path().join("topic.md");
         fs::write(&path, b"old").unwrap();
         let root = RegisteredRoot::new(Harness::Dsh, "demo", temp.path()).unwrap();

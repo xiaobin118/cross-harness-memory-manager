@@ -1,7 +1,11 @@
 use chm::adapter::{discover, read, render};
 use chm::model::{Access, Binding, CanonicalRevision, Harness, RegisteredRoot};
 use std::{fs, path::Path, process::Command};
-use tempfile::tempdir;
+
+fn tempdir() -> std::io::Result<tempfile::TempDir> {
+    // On macOS the OS temp path can start with the /var symlink.
+    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir())?)
+}
 
 const TOPIC: &[u8] = include_bytes!("fixtures/dsh/caching.md");
 
@@ -128,6 +132,7 @@ fn reject_outside_link_even_when_parent_changes_after_discovery() {
     let outside = temp.path().join("outside");
     fs::create_dir_all(&nested).unwrap();
     fs::create_dir(&outside).unwrap();
+    fs::create_dir(outside.join("child")).unwrap();
     fs::write(nested.join("demo.md"), TOPIC).unwrap();
     fs::write(outside.join("demo.md"), b"outside").unwrap();
     let root = root(&dir, Harness::Codex, "demo");
@@ -147,6 +152,12 @@ fn reject_outside_link_even_when_parent_changes_after_discovery() {
     assert_eq!(discover(&root).unwrap_err().code(), "unsafe-path");
     assert_eq!(
         RegisteredRoot::new(Harness::Dsh, "demo", &nested)
+            .unwrap_err()
+            .code(),
+        "unsafe-path"
+    );
+    assert_eq!(
+        RegisteredRoot::new(Harness::Dsh, "demo", &nested.join("child"))
             .unwrap_err()
             .code(),
         "unsafe-path"
@@ -261,6 +272,36 @@ fn corrupted_root_identity_cannot_alias_another_project() {
     data["roots"][0]["project"] = "b".into();
     fs::write(&registry, data.to_string()).unwrap();
     assert!(chm::registry::list(&state).is_err());
+    if let Ok(forged) = serde_json::from_value::<RegisteredRoot>(data["roots"][0].clone()) {
+        assert!(discover(&forged).is_err());
+        assert!(chm::registry::add(&state.join("second"), forged).is_err());
+    }
+}
+
+#[test]
+fn case_alias_does_not_bypass_claude_inventory_policy() {
+    let temp = tempdir().unwrap();
+    fs::write(temp.path().join("SHARED.md"), TOPIC).unwrap();
+    let root = root(temp.path(), Harness::Claude, "demo");
+    assert_eq!(discover(&root).unwrap()[0].access(), Access::InventoryOnly);
+    let binding = Binding::manager_owned(&root, "shared.md").unwrap();
+    let revision = CanonicalRevision {
+        bytes: TOPIC.to_vec(),
+    };
+    let result = render(&revision, &binding);
+    assert_eq!(result.is_err(), temp.path().join("shared.md").exists());
+}
+
+#[test]
+fn json_argument_errors_use_the_same_schema() {
+    let out = Command::new(env!("CARGO_BIN_EXE_chm"))
+        .args(["--json", "memory", "root", "add"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["schema_version"], 1);
+    assert_eq!(error["error"], "invalid-arguments");
 }
 
 #[test]

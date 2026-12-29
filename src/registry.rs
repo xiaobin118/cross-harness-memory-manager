@@ -36,6 +36,7 @@ pub fn list(state: &Path) -> Result<Registry> {
 }
 
 pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
+    root.validate_identity()?;
     fs::create_dir_all(state)?;
     let lock = File::options()
         .create(true)

@@ -19,7 +19,19 @@ impl Binding {
 pub fn render(item: &CanonicalRevision, target: &Binding) -> Result<RenderedFile> {
     let dir = super::open_root(&target.root)?;
     match super::checked_metadata(&dir, &target.relative) {
-        Ok(meta) if meta.is_file() => {}
+        Ok(meta) if meta.is_file() => {
+            // A case-insensitive lookup may resolve to an inventory-only alias.
+            let mut exact = false;
+            for entry in dir.entries()? {
+                if entry?.file_name() == TARGET {
+                    exact = true;
+                    break;
+                }
+            }
+            if !exact {
+                return Err(Error::InventoryOnly);
+            }
+        }
         Err(Error::Missing) => {}
         Err(e) => return Err(e),
         _ => return Err(Error::UnsafePath),

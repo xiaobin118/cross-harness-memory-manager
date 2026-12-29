@@ -32,13 +32,22 @@ impl RegisteredRoot {
         if project.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
-        let meta = std::fs::symlink_metadata(path).map_err(|_| Error::RootUnavailable)?;
-        if meta.is_symlink() {
-            return Err(Error::UnsafePath);
-        }
-        #[cfg(windows)]
-        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
-            return Err(Error::UnsafePath);
+        // Canonicalizing first would silently accept a link in an intermediate
+        // directory as part of the trusted root.
+        let mut prefix = PathBuf::new();
+        for component in path.components() {
+            prefix.push(component);
+            if !matches!(component, std::path::Component::Normal(_)) {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(&prefix).map_err(|_| Error::RootUnavailable)?;
+            if meta.is_symlink() {
+                return Err(Error::UnsafePath);
+            }
+            #[cfg(windows)]
+            if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+                return Err(Error::UnsafePath);
+            }
         }
         let path = dunce::canonicalize(path).map_err(|_| Error::RootUnavailable)?;
         let id = identity(("root-v1", harness, project, &path))?;
