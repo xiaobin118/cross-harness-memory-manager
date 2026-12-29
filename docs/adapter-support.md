@@ -5,7 +5,7 @@
 | 来源与版本依据 | 根和相对路径 | fixture 与能力 |
 | --- | --- | --- |
 | DSH · [NattoCB/dsh-plugin-memory 0.1.0-rc.1](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/README.md) · [枚举](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/store.js#L89-L119)和[写入规则](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/index.js#L249-L295) | `<cwd>/.dsh/memory/` 第一层的 `<topic>.md`，索引指针可选 | `dsh/caching.md` 只读。保守排除隐藏文件、`MEMORY.md`、`profile.md`、`YYYY-MM-DD.md` 日志，仅列清单。上游用 writeFile，rename 是额外模拟。 |
-| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。只有显式声明由管理器拥有的绑定可在内存渲染。文件名不证明所有权。不改索引，不写盘，不保证自动加载。 |
+| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。仅显式声明独占的同项目绑定可在预览后执行整文件回写。不改索引，未验证自动加载。 |
 | Codex · [rust-v0.153.4 根目录](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/read/src/lib.rs) · [生成格式](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/templates/memories/consolidation.md) | `$CODEX_HOME/memories/` 下的 `MEMORY.md` 与 `memory_summary.md` | `codex/MEMORY.md` 为生成的检索手册，`codex/memory_summary.md` 为 v1 导航摘要，均只读。 |
 | Codex · [同版本正文与单次摘要](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/src/storage.rs) | 同根的 `raw_memories.md` 和 `rollout_summaries/*.md` | `codex/raw_memories.md` 为聚合正文，`codex/rollout_summaries/demo.md` 为单次摘要，均只读。项目标签不代表已按线程过滤。 |
 
@@ -18,7 +18,16 @@
 - 每次读取重新检查父目录，比较打开的文件与再次打开的路径所指的文件编号、长度和修改时间。变化或暂时缺失最多尝试三次。根不可用、条目缺失和读取不稳定分别报错，调用方不能据此直接推进游标。元数据检查无法保证并发原地改写时得到原子快照。
 - `--state-dir` 默认是当前目录的 `.chm`。根登记用文件锁和临时文件替换，只保存端点元数据。使用隔离的状态目录，勿将其放入记忆根。
 
+## 任务 6 的文件发布边界
+
+投影保留来源 Markdown 的原始字节，包括 frontmatter 和未知字段。替换是整文件操作，目标文件特有的字段仅保留在备份中。目录身份用于校验明确绑定的所有权，绑定后若父目录被替换则拒绝发布。CLI 会拒绝投影到同一目录的多重登记。DSH 和 Codex 均不授予写权限。状态目录中的进程锁仅协调使用同一状态目录的管理器。即使写前再次比较字节和文件身份，未协作的第三方仍可在检查和替换之间写入。
+
+| 平台 | 发布方式与验证结果 |
+| --- | --- |
+| Windows x64 | 同目录限制访问的临时文件、刷盘、新建时使用不可覆盖的 MoveFileExW、替换时使用 ReplaceFileW。合成测试已验证两个进程重复执行、DACL 保留、独占占用时拒绝、替换后确认中断和重试。未验证掉电后的目录项持久性。 |
+| Linux / macOS | 代码使用 0600 临时文件、保留普通权限位、排他重命名或同目录替换并同步目录。未在这些系统编译或执行，扩展 ACL 和文件占用行为待验证。 |
+
 ## 证据边界
 
 - **fixture 解析通过**。在 Windows x64、Rust stable 1.95 上用 `cargo +stable test --test adapters` 验证手工登记后的文件发现、原始字节和能力限制。`cargo +stable test --lib` 另验证读取过程中等长替换和重试耗尽。未验证完整原生语义、插件注入或多文件一致性。
-- **真实 harness 加载**三者均未验证。需要分别在隔离配置中用对应版本启动新会话，记录实际检索或加载该样本的证据。未验证 DSH 写入、Claude 回写或 Codex 再生成。
+- **真实 harness 加载**三者均未验证。需要分别在隔离配置中用对应版本启动新会话，记录实际检索或加载该样本的证据。Windows 上的 CLI 回写和撤销只使用临时目录与合成数据，未验证真实插件文件兼容性、DSH 写入或 Codex 再生成。

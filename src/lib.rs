@@ -1,6 +1,8 @@
 pub mod adapter;
+mod file_ops;
 pub mod keys;
 pub mod model;
+pub mod projection;
 pub mod reconcile;
 pub mod registry;
 pub mod review;
@@ -13,6 +15,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("target policy does not authorize a plaintext projection")]
+    ProjectionDenied,
     #[error("database operation failed")]
     Database,
     #[error("unsupported database schema or SQLite configuration")]
@@ -63,6 +67,7 @@ impl From<rusqlite::Error> for Error {
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::ProjectionDenied => "projection-denied",
             Self::Database => "database",
             Self::DatabaseIncompatible => "database-incompatible",
             Self::EventIdConflict => "event-id-conflict",

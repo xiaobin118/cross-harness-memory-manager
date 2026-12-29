@@ -31,6 +31,7 @@ pub(super) fn apply(
     }
     for decision in &batch.decisions {
         match decision {
+            Decision::Projection(step) => step.apply(tx, memory, &batch.scope, receipt)?,
             Decision::Resolve(r) => r.apply(tx, memory, &batch.scope, receipt)?,
             Decision::MergePlanned(plan) => plan.apply(tx, memory, &batch.scope, receipt, false)?,
             Decision::MergeApplied(plan) => plan.apply(tx, memory, &batch.scope, receipt, true)?,

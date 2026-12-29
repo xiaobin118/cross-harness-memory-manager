@@ -58,8 +58,27 @@ enum Memory {
         #[arg(long, value_name = "TARGET_ID")]
         into: Option<String>,
     },
-    /// Commit a previously previewed merge.
+    /// Bind a manager-owned file or preview a write to an existing binding.
+    #[command(subcommand)]
+    Projection(Projection),
+    /// Commit a previously previewed merge or projection.
     Apply { plan_id: String },
+    /// Preview a reverse projection. Apply the returned plan to restore it.
+    Undo { operation_id: String },
+}
+
+#[derive(Subcommand)]
+enum Projection {
+    /// Explicitly associate a memory with a manager-owned target.
+    Bind {
+        memory_id: String,
+        #[arg(long, value_name = "ROOT_ID")]
+        root: String,
+        #[arg(long)]
+        path: String,
+    },
+    /// Preview the current memory version for this binding.
+    Plan { binding_id: String },
 }
 
 #[derive(Subcommand)]
@@ -137,6 +156,20 @@ fn print_memory(memory: &MemorySummary) {
     );
 }
 
+fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a RegisteredRoot> {
+    let target = roots
+        .iter()
+        .find(|root| root.id() == id)
+        .ok_or(Error::RootUnavailable)?;
+    if roots
+        .iter()
+        .any(|root| root.id() != id && root.path() == target.path())
+    {
+        return Err(Error::ScopeMismatch);
+    }
+    Ok(target)
+}
+
 impl Cli {
     pub fn run(&self) -> Result<()> {
         let Command::Memory(command) = &self.command;
@@ -145,6 +178,12 @@ impl Cli {
         }
         std::fs::create_dir_all(&self.state_dir)?;
         let state = dunce::canonicalize(&self.state_dir)?;
+        let _registry_guard = matches!(
+            command,
+            Memory::Projection(_) | Memory::Apply { .. } | Memory::Undo { .. }
+        )
+        .then(|| registry::read_lock(&state))
+        .transpose()?;
         let mut roots = registry::list(&state)?.roots;
         // Opening SQLite may itself create files. Check every root, even when
         // the requested scan is limited to a different project.
@@ -193,9 +232,9 @@ impl Cli {
             }
             Memory::Search { query, project } => store.search_summaries(project, query)?,
             Memory::Conflicts(command) => match command {
-                Conflicts::List => return self.review_output("conflicts", store.conflicts()?),
+                Conflicts::List => return self.print_result("conflicts", store.conflicts()?),
                 Conflicts::Show { id } => {
-                    return self.review_output("conflict", store.conflict(id)?);
+                    return self.print_result("conflict", store.conflict(id)?);
                 }
                 Conflicts::Resolve {
                     id,
@@ -204,14 +243,38 @@ impl Cli {
                     source,
                 } => {
                     let choice = take.choice(source.as_deref())?;
-                    return self.review_output("receipt", store.resolve(id, expected, choice)?);
+                    return self.print_result("receipt", store.resolve(id, expected, choice)?);
                 }
             },
             Memory::Merge { sources, into } => {
-                return self.review_output("plan", store.plan_merge(sources, into.as_deref())?);
+                return self.print_result("plan", store.plan_merge(sources, into.as_deref())?);
+            }
+            Memory::Projection(Projection::Bind {
+                memory_id,
+                root,
+                path,
+            }) => {
+                let binding = store.bind(memory_id, registered_root(&roots, root)?, path)?;
+                return self.print_result("binding", json!({"binding_id":binding}));
+            }
+            Memory::Projection(Projection::Plan { binding_id }) => {
+                let target = store.projection_target(binding_id)?.ok_or(Error::Missing)?;
+                let root = registered_root(&roots, &target.root_id)?;
+                return self.print_result("plan", store.plan(binding_id, target.version, root)?);
             }
             Memory::Apply { plan_id } => {
-                return self.review_output("receipt", store.apply_merge(plan_id)?);
+                if let Some(target) = store.projection_target(plan_id)? {
+                    let root = registered_root(&roots, &target.root_id)?;
+                    return self.print_result("receipt", store.apply(plan_id, root)?);
+                }
+                return self.print_result("receipt", store.apply_merge(plan_id)?);
+            }
+            Memory::Undo { operation_id } => {
+                let target = store
+                    .projection_target(operation_id)?
+                    .ok_or(Error::Missing)?;
+                let root = registered_root(&roots, &target.root_id)?;
+                return self.print_result("plan", store.undo(operation_id, root)?);
             }
         };
         if self.json {
@@ -229,7 +292,7 @@ impl Cli {
 
     // Both output modes use the same redacted service views. In particular
     // previewing a merge must not expose bodies or vault references via Debug.
-    fn review_output(&self, key: &str, view: impl serde::Serialize) -> Result<()> {
+    fn print_result(&self, key: &str, view: impl serde::Serialize) -> Result<()> {
         if self.json {
             println!("{}", json!({"schema_version": SCHEMA_VERSION, (key): view}));
         } else {

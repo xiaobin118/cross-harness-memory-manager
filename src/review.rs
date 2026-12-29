@@ -56,9 +56,9 @@ pub struct ConflictView {
 struct Branch {
     conflict_id: String,
     source_id: Option<String>,
-    base: BodyRef,
+    base: Option<BodyRef>,
     ours: BodyRef,
-    theirs: BodyRef,
+    theirs: Option<BodyRef>,
     event_id: String,
     correlation_id: String,
 }
@@ -96,14 +96,14 @@ impl Inputs {
         let mut rows = stmt.query([&memory_id])?;
         let mut branches = Vec::new();
         while let Some(row) = rows.next()? {
-            let body = |i: usize| -> Result<BodyRef> {
+            let body = |i: usize| -> Result<Option<BodyRef>> {
                 Ok(serde_json::from_str(&row.get::<_, String>(i)?)?)
             };
             branches.push(Branch {
                 conflict_id: row.get(0)?,
                 source_id: row.get(1)?,
                 base: body(2)?,
-                ours: body(3)?,
+                ours: body(3)?.ok_or(Error::InvalidInput)?,
                 theirs: body(4)?,
                 event_id: row.get(5)?,
                 correlation_id: row.get(6)?,
@@ -138,6 +138,7 @@ impl Inputs {
             source_ids: self
                 .branches
                 .iter()
+                .filter(|b| b.theirs.is_some())
                 .filter_map(|b| b.source_id.clone())
                 .collect(),
             token: self.token(id)?,
@@ -148,7 +149,7 @@ impl Inputs {
         std::iter::once(&self.head).chain(
             self.branches
                 .iter()
-                .flat_map(|b| [&b.base, &b.ours, &b.theirs]),
+                .flat_map(|b| b.base.iter().chain([&b.ours]).chain(&b.theirs)),
         )
     }
 
@@ -236,7 +237,7 @@ impl Resolution {
                      last_action=CASE WHEN ?3 THEN 'confirmed' ELSE 'rejected' END,
                      version=CASE WHEN ?3 THEN ?2 ELSE version END,
                      baseline=CASE WHEN ?3 THEN last_body ELSE baseline END
-                     WHERE memory_id=?4 AND source_id=?5 AND conflict_id=?6 AND last_body=?7",
+                     WHERE memory_id=?4 AND source_id=?5 AND conflict_id=?6 AND last_body IS ?7",
                     params![
                         receipt.position,
                         receipt.version,
@@ -244,7 +245,7 @@ impl Resolution {
                         memory,
                         source,
                         branch.conflict_id,
-                        serde_json::to_string(&branch.theirs)?
+                        branch.theirs.as_ref().map(serde_json::to_string).transpose()?
                     ],
                 )?;
                 if changed != 1 {
@@ -353,7 +354,8 @@ impl<K: KeyProvider> Store<'_, K> {
                 .find(|b| &b.conflict_id == key)
                 .ok_or(Error::InvalidInput)?
                 .theirs
-                .clone(),
+                .clone()
+                .ok_or(Error::InvalidInput)?,
             Take::Text => {
                 let Choice::Text(text) = &choice else {
                     return Err(Error::InvalidInput);

@@ -62,7 +62,7 @@ fn checked_metadata(dir: &Dir, path: &Path) -> Result<Metadata> {
     Err(Error::UnsafePath)
 }
 
-fn open_item(dir: &Dir, path: &Path) -> Result<File> {
+pub(crate) fn open_item(dir: &Dir, path: &Path) -> Result<File> {
     if !checked_metadata(dir, path)?.is_file() {
         return Err(Error::UnsafePath);
     }
@@ -76,12 +76,12 @@ fn open_item(dir: &Dir, path: &Path) -> Result<File> {
 // A second name may live outside the current project or under a mandatory
 // encryption policy. Never infer ordinary classification from just one alias.
 #[cfg(windows)]
-fn multiple_links(file: &File) -> io::Result<bool> {
+pub(crate) fn multiple_links(file: &File) -> io::Result<bool> {
     Ok(winapi_util::file::information(file)?.number_of_links() > 1)
 }
 
 #[cfg(unix)]
-fn multiple_links(file: &File) -> io::Result<bool> {
+pub(crate) fn multiple_links(file: &File) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     Ok(file.metadata()?.nlink() > 1)
 }
@@ -89,13 +89,13 @@ fn multiple_links(file: &File) -> io::Result<bool> {
 // Only used for a single scan or while comparing two open handles. Never
 // persist OS file numbers, which can be reused after a rename or deletion.
 #[cfg(windows)]
-fn file_key(file: &File) -> io::Result<(u64, u64)> {
+pub(crate) fn file_key(file: &File) -> io::Result<(u64, u64)> {
     let info = winapi_util::file::information(file)?;
     Ok((info.volume_serial_number(), info.file_index()))
 }
 
 #[cfg(unix)]
-fn file_key(file: &File) -> io::Result<(u64, u64)> {
+pub(crate) fn file_key(file: &File) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let meta = file.metadata()?;
     Ok((meta.dev(), meta.ino()))

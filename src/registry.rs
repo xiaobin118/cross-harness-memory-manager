@@ -57,15 +57,26 @@ pub fn list(state: &Path) -> Result<Registry> {
     }
 }
 
-pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
-    root.validate_identity()?;
-    fs::create_dir_all(state)?;
-    let lock = File::options()
+fn lock_file(state: &Path) -> Result<File> {
+    Ok(File::options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(state.join("roots.lock"))?;
+        .open(state.join("roots.lock"))?)
+}
+
+/// Keep registrations stable while checking ownership and publishing a plan.
+pub fn read_lock(state: &Path) -> Result<File> {
+    let lock = lock_file(state)?;
+    lock.lock_shared()?;
+    Ok(lock)
+}
+
+pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
+    root.validate_identity()?;
+    fs::create_dir_all(state)?;
+    let lock = lock_file(state)?;
     lock.lock()?;
     let mut registry = list(state)?;
     if let Some(existing) = registry.roots.iter().find(|r| r.id() == root.id()) {

@@ -347,12 +347,14 @@ dependencies = [
  "getrandom 0.4.4",
  "keyring",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
  "winapi-util",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

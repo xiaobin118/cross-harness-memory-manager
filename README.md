@@ -2,7 +2,7 @@
 
 面向 Claude Code、DeepSeek Harness 和 Codex 的本地记忆管理器。各 harness 可以继续更新自己的记忆。管理器采集变更，将版本、来源和冲突存入中央记忆库，再把批准的内容投影到目标 harness。
 
-**当前分支已实现任务 1–5。** CLI 可以登记根目录、扫描本地编辑、按项目查询版本、裁决冲突并预览和执行中央记忆合并。文件回写和离线恢复仍待接入。参见[适配器支持矩阵](docs/adapter-support.md)。
+**当前分支已实现任务 1–6。** CLI 可以登记根目录、扫描本地编辑、按项目查询版本、裁决冲突、合并中央记忆，并对管理器拥有的 Claude Markdown 预览、回写和撤销。监听、离线队列和统一恢复命令仍待接入。参见[适配器支持矩阵](docs/adapter-support.md)。
 
 ## 从哪里开始
 
@@ -73,13 +73,33 @@ chm --state-dir STATE --json memory merge SRC_A --into TARGET
 chm --state-dir STATE --json memory apply PLAN
 ```
 
-[合并策略](src/review/merge.rs) 按参数顺序拼接当前中央正文，各段之间插入两个 LF。默认创建独立记忆，指定目标时将目标原文放在首段，仅更新该目标。预览保存计划和派生快照，输出脱敏版本差异。执行时重新检查输入版本、引用、作用域和冲突。任何一项变化都需刷新计划。当前 `apply` 只提交中央合并，不改动 harness 文件。
+[合并策略](src/review/merge.rs) 按参数顺序拼接当前中央正文，各段之间插入两个 LF。默认创建独立记忆，指定目标时将目标原文放在首段，仅更新该目标。预览保存计划和派生快照，输出脱敏版本差异。执行时重新检查输入版本、引用、作用域和冲突。任何一项变化都需刷新计划。执行合并计划只更新中央库，写入端点需要单独的投影计划。
 
 ```sh
 cargo +stable test --locked --test review --test review_group --test review_barrier --test merge --test review_cli
 ```
 
-## 第一条端到端验收用例（待实现）
+## 回写与撤销
+
+先登记一个与来源同项目的独立 Claude 临时目录。把登记返回的根 ID 和扫描返回的记忆 ID 填入下列命令。执行 `bind` 即声明该目录的 `shared.md` 由本管理器独占。请选择尚未被其他来源占用的文件，避免插件或编辑器同时写入。
+
+```sh
+chm --state-dir STATE --json memory projection bind MEM --root ROOT_ID --path shared.md
+chm --state-dir STATE --json memory projection plan BINDING_ID
+chm --state-dir STATE --json memory apply PLAN_ID
+chm --state-dir STATE --json memory undo OPERATION_ID
+chm --state-dir STATE --json memory apply REVERSE_PLAN_ID
+```
+
+从 `binding.binding_id`、`plan.plan_id` 和 `receipt.operation_id` 取得下一步参数。预览会显示创建、替换、无变化或移除。撤销只生成反向计划，执行时仍校验端点状态。撤销首次创建会移除该文件，撤销替换则恢复备份原始字节。中央正文版本保持不变。
+
+[回写服务](src/projection.rs) 使用受校验的不可变快照作为备份，在文件发布前提交 `prepared` 操作。中断后再次执行同一 `apply`。目标等于计划结果时补确认，等于原始基线且计划仍有效时重试，其他可读内容则保留并进入冲突审阅。遇到文件占用或目录身份变化时停止写入。未决操作暂时阻止该记忆的其他更新。策略 v1 禁止导出敏感明文，也拒绝覆盖无法按该策略还原的敏感备份。
+
+```sh
+cargo +stable test --locked --lib --test projection --test projection_cli --test projection_guard
+```
+
+## 第一条端到端验收用例（待补离线恢复与审计）
 
 两个 harness 从相同的记忆 A 分别编辑出 B 和 C。CLI 保留三方内容，列出冲突，接受开发者的裁决，并在备份后更新目标文件。重启 CLI、再次扫描并重复应用同一计划后，中央版本和有效回写次数应保持稳定。
 

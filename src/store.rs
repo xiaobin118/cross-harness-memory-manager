@@ -30,7 +30,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if !(0..=3).contains(&version) {
+        if !(0..=4).contains(&version) {
             return Err(Error::DatabaseIncompatible);
         }
         if version == 0 {
@@ -44,7 +44,10 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         }
         if version < 3 {
             tx.execute_batch(include_str!("../migrations/003_review.sql"))?;
-            tx.pragma_update(None, "user_version", 3)?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("../migrations/004_projection.sql"))?;
+            tx.pragma_update(None, "user_version", 4)?;
         }
         tx.commit()?;
         Ok(Self { db, vault })
@@ -59,6 +62,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             matches!(
                 d,
                 Decision::Resolve(_)
+                    | Decision::Projection(_)
                     | Decision::Track(_)
                     | Decision::MergePlanned(_)
                     | Decision::MergeApplied(_)
@@ -88,6 +92,22 @@ impl<'a, K: KeyProvider> Store<'a, K> {
             return Ok(receipt);
         }
         let current = current_version(&tx, &batch)?;
+        // A prepared operation is a durable fence across process failure.
+        // Other memories remain writable while this one awaits readback.
+        let pending: Option<String> = tx
+            .query_row(
+                "SELECT p.plan_id FROM operations o JOIN plans p USING(plan_id)
+             WHERE p.memory_id=?1 AND o.status='prepared'",
+                [&batch.memory_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = pending
+            && !matches!(batch.decisions.as_slice(),
+            [Decision::Projection(step)] if step.finishes(&id))
+        {
+            return Err(Error::Unstable);
+        }
         if batch
             .decisions
             .iter()
