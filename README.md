@@ -213,6 +213,8 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 
 查看[安装步骤、目录规则与可运行示例](docs/environment-discovery.md)。Claude 原生索引等未支持的文件只列清单，Codex 正文需要密钥并保持密封。
 
+如果 DSH 和 Claude 给出不同的生产端口，`review-context` 本身无法判断该用哪个。参见[让 Agent 比较两条记忆的对话示例](docs/agent-memory-management.md#现在怎么用)和[跨来源审阅设计](docs/agent-memory-management.md#分工和数据边界)。
+
 ## 接入自己的项目
 
 新终端不会继承本次练习的路径设置。日常使用时，可以用构建产物的绝对路径调用 `chm`（Windows 为 `target\release\chm.exe`，Linux 为 `target/release/chm`），也可以把可执行文件放在自己已加入 `PATH` 的目录中。
