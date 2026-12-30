@@ -1,0 +1,4 @@
+interface:
+  display_name: "CHM Memory"
+  short_description: "Discover and manage approved local agent memories"
+  default_prompt: "Use $chm-memory to find local harness memory directories, show the candidates, and ask which to manage."

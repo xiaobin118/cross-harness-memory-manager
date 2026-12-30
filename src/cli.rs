@@ -1,6 +1,7 @@
 use crate::context_output::{self, Format};
 use crate::pipe_key::open_vault;
 use chm::collector::Collector;
+use chm::discovery::Locations;
 use chm::model::{Harness, RegisteredRoot};
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
@@ -41,6 +42,14 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Memory {
+    /// Find local memory directories without importing bodies or changing state.
+    Discover {
+        #[command(flatten)]
+        locations: Locations,
+        /// Include relative filenames. The default inventory only counts them.
+        #[arg(long)]
+        files: bool,
+    },
     #[command(subcommand)]
     Root(Root),
     /// Read registered sources and reconcile edits without writing back.
@@ -61,7 +70,7 @@ enum Memory {
     Recover,
     /// List redacted events in commit order, including review and write links.
     Audit,
-    /// Authorize an evidence signer for a single registered project root.
+    /// Manage approved project memories or authorize an evidence signer.
     #[command(subcommand)]
     Agent(AgentCommand),
     /// Record, inspect or forget local session evidence.
@@ -140,6 +149,17 @@ enum Memory {
 
 #[derive(Subcommand)]
 enum AgentCommand {
+    /// Enroll approved candidates, scan this project and suggest next steps.
+    /// Never export bodies, resolve conflicts or publish changes.
+    Manage {
+        #[arg(long)]
+        project: String,
+        /// Repeat for each approved discovery ID. Omit to refresh registered roots only.
+        #[arg(long, value_name = "CANDIDATE_ID")]
+        accept: Vec<String>,
+        #[command(flatten)]
+        locations: Locations,
+    },
     /// Inspect a grant and its last digest without creating or upgrading a store.
     Cursor {
         #[arg(long)]
@@ -430,6 +450,17 @@ impl Cli {
         if let Memory::Root(root) = command {
             return self.root(root);
         }
+        if let Memory::Discover { locations, files } = command {
+            return self.print_result("discovery", locations.discover(*files)?);
+        }
+        if let Memory::Agent(AgentCommand::Manage {
+            project,
+            accept,
+            locations,
+        }) = command
+        {
+            return self.manage(project, accept, locations);
+        }
         if !matches!(command, Memory::Agent(AgentCommand::Cursor { .. })) {
             std::fs::create_dir_all(&self.state_dir)?;
         }
@@ -476,6 +507,7 @@ impl Cli {
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Agent(subcommand) => match subcommand {
+                    AgentCommand::Manage { .. } => unreachable!("handled before opening the store"),
                     AgentCommand::Cursor { .. } => {
                         unreachable!("cursor uses a read-only connection")
                     }
@@ -626,7 +658,8 @@ impl Cli {
         }
         let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
         let memories = match command {
-            Memory::Root(_)
+            Memory::Discover { .. }
+            | Memory::Root(_)
             | Memory::Scan { .. }
             | Memory::Watch { .. }
             | Memory::Recover
@@ -775,6 +808,47 @@ impl Cli {
         }
         out.flush()?;
         Ok(())
+    }
+
+    fn manage(&self, project: &str, accept: &[String], locations: &Locations) -> Result<()> {
+        locations.enroll(&self.state_dir, project, accept, self.key_stdin)?;
+        let state = dunce::canonicalize(&self.state_dir)?;
+        let vault = open_vault(&state, self.key_stdin)?;
+        let scan = Collector::open(&state, &vault)?.scan(Some(project))?;
+        let roots = chm::collector::root_status(&state, project)?;
+        let clean = roots.iter().all(|r| r.capture.clean());
+        let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
+        let mut items = Vec::new();
+        for entry in store.diagnose(project)? {
+            let next = if entry.reasons.contains(&"restricted") {
+                "keep-private"
+            } else if entry.reasons.contains(&"open-conflict") {
+                "review-conflict"
+            } else if entry
+                .reasons
+                .iter()
+                .any(|reason| matches!(*reason, "prepared" | "pending-input"))
+            {
+                "review-recovery"
+            } else if !entry.reasons.is_empty() {
+                "review-source"
+            } else if !clean {
+                "rescan"
+            } else if !entry.duplicate_ids.is_empty() {
+                "review-duplicates"
+            } else {
+                "review-context"
+            };
+            let mut item = json!(entry);
+            item["next"] = json!(next);
+            items.push(item);
+        }
+        self.print_result(
+            "management",
+            json!({
+                "roots": roots, "scan": scan, "items": items,
+            }),
+        )
     }
 
     fn root(&self, command: &Root) -> Result<()> {

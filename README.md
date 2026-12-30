@@ -2,7 +2,7 @@
 
 `chm` 是一个本地命令行工具。假设你在 DeepSeek Harness（DSH）里记下了发布步骤，换到 Claude Code 后想接着用。你可以按项目搜出这条记忆，查看指定版本，再决定复制一段 Markdown，还是把整份文件发布到 Claude 的 `shared.md`。
 
-[快速开始](#快速开始) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
+[快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
 
 > **已有旧库？** 首次正常打开中央库会自动升级到 schema v7，旧版 CLI 无法读取升级后的库。请先停止旧进程，备份整个状态目录和独立发送端，确认密钥可恢复。先升级接收端，再升级发送模块。以下练习使用全新的临时目录。
 
@@ -17,7 +17,7 @@
 首次获取代码时，使用有仓库访问权限的账号克隆本教程对应的分支。已有这份代码可以跳过克隆。
 
 ```sh
-git clone --branch dev/m9-m12 https://github.com/xiaobin118/cross-harness-memory-manager.git
+git clone --branch dev/environment-discovery https://github.com/xiaobin118/cross-harness-memory-manager.git
 ```
 
 进入 `cross-harness-memory-manager` 目录，确认能看到 `Cargo.toml`，然后构建。
@@ -200,6 +200,18 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 查看发布后 `load-status` 中 `harness` 为 `claude` 的那一行。`file_published` 为 `confirmed` 表示文件已发布。这个练习没有启动真实宿主，所以 `session_loaded` 和 `tool_read` 都是 `unknown`。只有相应的观测报告才能说明会话加载或工具读取了正文。详见[加载状态诊断](docs/load-status.md)。
 
 撤销首次创建会移除目标文件，中央库里的第 2 版和 DSH 原文件仍然保留。练习结束后，用 `$lab`（PowerShell）或 `printf '%s\n' "$lab"`（Bash）查看路径，核对后可在文件管理器里删除这次的临时目录。
+
+## 让 Agent 发现和管理记忆
+
+在项目目录运行 `chm --json memory discover`，可以查看当前 DSH 项目、Claude Code 各项目及 Codex 的候选记忆目录。传 `--workspace "工作区路径"` 还可以查找子项目。发现只查看目录和文件元数据，不读正文、不登记、不创建状态库。
+
+要交给当前 Agent 操作，把 [chm-memory 技能](integrations/skills/chm-memory/SKILL.md) 提供给能运行本地命令的 Agent。可以直接发出下面的请求。
+
+> 找出这个工作区和本机已配置的记忆目录，先让我选。把选中的目录归到 orchard 项目，检查变更、重复和冲突。只给建议，回写前让我单独确认。
+
+确认后，Agent 用 `memory agent manage --project orchard --accept 候选ID` 登记、采集并诊断。后续省略 `--accept` 就能刷新该项目全部已登记目录。请一直使用相同的私有 `--state-dir`。管理命令不会自动合并、裁决冲突或写入宿主文件。
+
+查看[安装步骤、目录规则与可运行示例](docs/environment-discovery.md)。Claude 原生索引等未支持的文件只列清单，Codex 正文需要密钥并保持密封。
 
 ## 接入自己的项目
 

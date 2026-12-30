@@ -29,11 +29,38 @@ impl fmt::Debug for RegisteredRoot {
 }
 
 // JSON tuples preserve field boundaries even when paths and labels contain separators.
-fn identity(fields: impl Serialize) -> Result<String> {
+pub(crate) fn identity(fields: impl Serialize) -> Result<String> {
     Ok(format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&fields)?)
     ))
+}
+
+/// Check existing components before probing a conventional path. A missing
+/// suffix is normal during discovery, unlike an unreadable or linked parent.
+pub(crate) fn check_components(path: &Path) -> Result<bool> {
+    // Canonicalizing first would silently accept a link in an intermediate
+    // directory as part of the trusted root.
+    let mut prefix = PathBuf::new();
+    for component in path.components() {
+        prefix.push(component);
+        if !matches!(component, std::path::Component::Normal(_)) {
+            continue;
+        }
+        let meta = match std::fs::symlink_metadata(&prefix) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(_) => return Err(Error::RootUnavailable),
+        };
+        if meta.is_symlink() {
+            return Err(Error::UnsafePath);
+        }
+        #[cfg(windows)]
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return Err(Error::UnsafePath);
+        }
+    }
+    Ok(true)
 }
 
 impl RegisteredRoot {
@@ -41,22 +68,8 @@ impl RegisteredRoot {
         if project.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
-        // Canonicalizing first would silently accept a link in an intermediate
-        // directory as part of the trusted root.
-        let mut prefix = PathBuf::new();
-        for component in path.components() {
-            prefix.push(component);
-            if !matches!(component, std::path::Component::Normal(_)) {
-                continue;
-            }
-            let meta = std::fs::symlink_metadata(&prefix).map_err(|_| Error::RootUnavailable)?;
-            if meta.is_symlink() {
-                return Err(Error::UnsafePath);
-            }
-            #[cfg(windows)]
-            if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
-                return Err(Error::UnsafePath);
-            }
+        if !check_components(path)? {
+            return Err(Error::RootUnavailable);
         }
         let path = dunce::canonicalize(path).map_err(|_| Error::RootUnavailable)?;
         let id = identity(("root-v1", harness, project, &path))?;

@@ -74,19 +74,45 @@ pub fn read_lock(state: &Path) -> Result<File> {
 }
 
 pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
-    root.validate_identity()?;
+    register(state, std::slice::from_ref(&root), false)?;
+    Ok(root)
+}
+
+/// Commit a reviewed batch under one lock. Automated enrollment must never
+/// give a second project or adapter ownership of an existing endpoint.
+pub(crate) fn enroll(state: &Path, roots: &[RegisteredRoot]) -> Result<()> {
+    register(state, roots, true)
+}
+
+fn register(state: &Path, roots: &[RegisteredRoot], exclusive: bool) -> Result<()> {
+    for root in roots {
+        root.validate_identity()?;
+    }
     fs::create_dir_all(state)?;
     let lock = lock_file(state)?;
     lock.lock()?;
     let mut registry = list(state)?;
-    if let Some(existing) = registry.roots.iter().find(|r| r.id() == root.id()) {
-        return Ok(existing.clone());
+    let before = registry.roots.len();
+    for root in roots {
+        if exclusive
+            && registry
+                .roots
+                .iter()
+                .any(|old| old.path() == root.path() && old.id() != root.id())
+        {
+            return Err(Error::ScopeMismatch);
+        }
+        if !registry.roots.iter().any(|old| old.id() == root.id()) {
+            registry.roots.push(root.clone());
+        }
     }
-    registry.roots.push(root.clone());
+    if registry.roots.len() == before {
+        return Ok(());
+    }
     validate_roots(&registry.roots)?;
     let mut tmp = NamedTempFile::new_in(state)?;
     serde_json::to_writer_pretty(&mut tmp, &registry)?;
     tmp.as_file().sync_all()?;
     tmp.persist(state.join("roots.json")).map_err(|e| e.error)?;
-    Ok(root)
+    Ok(())
 }

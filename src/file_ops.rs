@@ -15,7 +15,7 @@ use std::{
 
 const TARGET: &str = "shared.md";
 
-fn identity(dir: &Dir) -> Result<String> {
+pub(crate) fn identity(dir: &Dir) -> Result<String> {
     let (device, file) = adapter::file_key(&dir.try_clone()?.into_std_file())?;
     Ok(format!("{device:016x}:{file:016x}"))
 }

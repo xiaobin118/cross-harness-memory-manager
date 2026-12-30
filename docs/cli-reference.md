@@ -8,6 +8,8 @@
 
 ## 本地扫描和检索
 
+不清楚目录位置时，先运行 `chm --json memory discover`。按[自动发现与 Agent 管理](environment-discovery.md)选择候选 ID 并交给 `memory agent manage`，也可以使用下方的手动登记方式。
+
 将 `ROOT` 和 `STATE` 换成相互独立的临时目录。在 `ROOT` 中写一个普通 UTF-8 文件 `topic.md`，正文包含 `orchard`。从 `scan` 的 `items[0].memory_id` 取值作为 `MEM`。
 
 ```sh

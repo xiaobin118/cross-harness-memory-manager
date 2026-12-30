@@ -1,5 +1,6 @@
 pub mod adapter;
 pub mod collector;
+pub mod discovery;
 mod file_ops;
 pub mod keys;
 pub mod model;
