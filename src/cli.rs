@@ -1,3 +1,4 @@
+mod activity;
 mod agent;
 mod conflicts;
 mod evidence;
@@ -66,6 +67,9 @@ enum Memory {
     InitSystemKey,
     /// Recall approved project memories for a task. Read-only, always JSON.
     Recall(Recall),
+    /// Manage opt-in task observations independently of verified usage.
+    #[command(subcommand)]
+    Activity(activity::Activity),
     /// Find local memory directories without importing bodies or changing state.
     Discover {
         #[command(flatten)]
@@ -258,6 +262,9 @@ impl Cli {
             // Never interpret key bytes as replacement Markdown.
             return Err(Error::InvalidInput);
         }
+        if let Memory::Activity(action) = command {
+            return self.activity(action);
+        }
         if let Memory::Root(root) = command {
             return self.root(root);
         }
@@ -424,6 +431,7 @@ impl Cli {
                 unreachable!("handled before opening the store")
             }
             Memory::Recall(_)
+            | Memory::Activity(_)
             | Memory::Discover { .. }
             | Memory::Root(_)
             | Memory::Scan { .. }

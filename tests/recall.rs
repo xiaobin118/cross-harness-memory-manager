@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+#[path = "recall/activity.rs"]
+mod activity;
 #[path = "common/age.rs"]
 mod age;
 #[path = "recall/cards.rs"]

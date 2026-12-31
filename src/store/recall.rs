@@ -129,7 +129,14 @@ impl Routes {
         Ok(config)
     }
 
-    fn resolve(&self, cwd: &Path) -> std::result::Result<&str, &'static str> {
+    pub(super) fn granted_owner(&self, id: &str, version: u64) -> Option<&str> {
+        self.global
+            .iter()
+            .find(|g| g.memory_id == id && g.version == version)
+            .map(|g| g.project.as_str())
+    }
+
+    pub(super) fn resolve(&self, cwd: &Path) -> std::result::Result<&str, &'static str> {
         if !cwd.is_dir() || !check_components(cwd).unwrap_or(false) {
             return Err("unmapped");
         }
@@ -218,13 +225,18 @@ impl<'a, K> Store<'a, K> {
     /// Both recall and annotation review operate only on an existing current
     /// database. Editing a card changes the routing file, never SQLite.
     pub fn open_for_cards(path: &Path, vault: &'a Vault<K>) -> Result<Self> {
+        Self::open_existing(path, vault, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+
+    pub(super) fn open_existing(
+        path: &Path,
+        vault: &'a Vault<K>,
+        flags: OpenFlags,
+    ) -> Result<Self> {
         if !check_components(path)? || !path.is_file() {
             return Err(Error::RootUnavailable);
         }
-        let db = Connection::open_with_flags(
-            dunce::canonicalize(path)?,
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
+        let db = Connection::open_with_flags(dunce::canonicalize(path)?, flags)?;
         db.busy_timeout(Duration::from_millis(250))?;
         if db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?
             != super::DATABASE_VERSION

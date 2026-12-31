@@ -1,4 +1,5 @@
 //! Append-only central log and transactional, rebuildable read models.
+pub mod activity;
 mod audit;
 mod context;
 mod diagnose;
