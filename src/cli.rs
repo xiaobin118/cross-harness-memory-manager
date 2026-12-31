@@ -25,6 +25,9 @@ pub struct Cli {
     state_dir: PathBuf,
     #[arg(long, global = true)]
     pub json: bool,
+    /// Refuse to initialize a state directory that has gone away since selection.
+    #[arg(long, global = true)]
+    require_existing_state: bool,
     /// Supply exactly 32 random key bytes via stdin, then close the pipe.
     /// The first vault command associates this state directory with the key.
     /// Root, audit, diagnose and context ignore this option. Incompatible with --take text.
@@ -36,6 +39,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run Linux CHM in one named WSL distribution. Put Linux arguments after --.
+    #[cfg(windows)]
+    Wsl(crate::wsl::Wsl),
     #[command(subcommand)]
     Memory(Memory),
 }
@@ -431,6 +437,36 @@ fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a Regi
 }
 
 impl Cli {
+    #[cfg(windows)]
+    pub fn run_wsl(&self) -> Option<std::process::ExitCode> {
+        if let Command::Wsl(target) = &self.command {
+            let mut flags = Vec::new();
+            if self.json {
+                flags.push("--json");
+            }
+            if self.key_stdin {
+                flags.push("--key-stdin");
+            }
+            if self.require_existing_state {
+                flags.push("--require-existing-state");
+            }
+            if self.state_dir != Path::new(".chm") {
+                flags.push("--state-dir");
+                flags.push(self.state_dir.to_str()?);
+            }
+            return Some(target.run(&flags));
+        }
+        if !matches!(crate::wsl_path::selection(&self.state_dir), Ok(None)) {
+            if self.json_errors() {
+                crate::json_error("wsl-invalid-path");
+            } else {
+                eprintln!("Use chm wsl --distribution NAME -- --state-dir /linux/path memory ...");
+            }
+            return Some(std::process::ExitCode::FAILURE);
+        }
+        None
+    }
+
     pub fn json_errors(&self) -> bool {
         self.json
             || matches!(self.command, Command::Memory(Memory::Recall { .. }))
@@ -444,7 +480,14 @@ impl Cli {
     }
 
     pub fn run(&self) -> Result<()> {
-        let Command::Memory(command) = &self.command;
+        let command = match &self.command {
+            Command::Memory(command) => command,
+            #[cfg(windows)]
+            Command::Wsl(_) => return Err(Error::InvalidInput),
+        };
+        if self.require_existing_state && !self.state_dir.is_dir() {
+            return Err(Error::RootUnavailable);
+        }
         // Global flags can appear on either side of a subcommand. Never
         // consume a key pipe as JSON, even with mixed flag placement.
         if self.key_stdin
