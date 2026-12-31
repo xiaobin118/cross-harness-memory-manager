@@ -30,7 +30,7 @@ Rust 工程、CLI、数据库迁移和集成测试均在仓库内。使用临时
 
 ## 核对开发基线
 
-先读[开发交接](HANDOFF.md)。`main` 包含任务 1–12、[会话兼容性](docs/adapter-support.md)、[加载状态诊断](docs/load-status.md)和[凭据库验收](docs/system-keys.md)。在干净工作区同步主分支。
+先读[开发交接](handoff.md)，再按[新会话开发流程](Process.md)检查工作区和选择测试。`main` 包含任务 1–12、[会话兼容性](docs/adapter-support.md)、[加载状态诊断](docs/load-status.md)和[凭据库验收](docs/system-keys.md)。在干净工作区同步主分支。
 
 ```sh
 git fetch origin
@@ -49,7 +49,7 @@ cargo +stable test --locked --test search_scoped --test diagnose --test context 
 cargo +stable run --locked -- memory context --help
 ```
 
-在 M9–M12 分支额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
+复验已合入主分支的 M9–M12 时可额外运行以下命令。探针使用 Node.js 24，在 Windows 上将二进制路径改为 `target/release/chm.exe`。
 
 ```sh
 cargo +stable test --locked --test evidence --test evidence_schema --test agents --test evidence_wire --test evidence_capacity

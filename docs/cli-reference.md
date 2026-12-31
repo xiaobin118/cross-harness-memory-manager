@@ -200,7 +200,7 @@ cargo +stable test --locked --test cli_loop --test codex_cli --test audit
 
 ## 开发资料
 
-新协作者先看[初始化指南](../INITIALIZE.md)和[开发交接](../HANDOFF.md)，了解当前基线和隔离验收方法。
+新协作者先看[初始化指南](../INITIALIZE.md)、[开发交接](../handoff.md)和[新会话开发流程](../Process.md)，了解当前基线和隔离验收方法。
 
 1. 阅读[已批准的记忆管理架构](superpowers/specs/2026-12-29-cross-harness-memory-manager-design.md)。第 19–26 节描述中央存储、Mermaid 架构、事件日志、冲突、回写和离线恢复。第 11.1 节规定敏感快照的加密边界。
 2. [任务 1–8](superpowers/plans/2026-12-29-local-memory-feedback-loop.md)覆盖本地反馈闭环。[任务 9–12](superpowers/plans/2026-12-30-scoped-retrieval-and-context.md)覆盖项目内检索、诊断和上下文导出。

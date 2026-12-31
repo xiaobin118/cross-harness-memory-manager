@@ -279,4 +279,4 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 - [命令参考与恢复流程](docs/cli-reference.md)涵盖合并、审计、敏感快照和各命令的参数。也可运行 `chm memory --help` 或 `chm memory context --help`。
 - 接入多个 Agent 时，先看[签名授权](docs/agent-feedback.md)、[可恢复的 Node.js 发送端](docs/durable-feedback.md)、[终止与备份对账](docs/feedback-termination.md)和[派生记忆的授权范围](docs/derived-feedback.md)。
 - [检索效果评测](docs/utility-benchmark.md)和[集成评审](docs/m9-m12-integration.md)介绍默认检索与混合检索实验的差异。
-- 参与开发请先读[初始化指南](INITIALIZE.md)和[开发交接](HANDOFF.md)。
+- 参与开发请先读[初始化指南](INITIALIZE.md)、[开发交接](handoff.md)和[新会话开发流程](Process.md)。

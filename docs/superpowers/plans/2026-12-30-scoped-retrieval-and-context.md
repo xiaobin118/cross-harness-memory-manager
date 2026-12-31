@@ -14,7 +14,7 @@
 
 基线为 [main 合并提交 28e83dc](https://github.com/xiaobin118/cross-harness-memory-manager/commit/28e83dceaa086cffb114882abcdec8068fe67768)。任务 1–8 已完成。Windows x64 合并验收为 147 项通过，fmt 和 Clippy 通过。已验证采集、版本、离线恢复、冲突裁决、显式发布、撤销和审计。DSH 存储模块生成的文件通过，Claude 只验证独占目标，Codex 只验证只读合成数据。三个 harness 的原生会话加载均未验证。参见[兼容性矩阵](https://github.com/xiaobin118/cross-harness-memory-manager/blob/28e83dc/docs/adapter-support.md)。
 
-本次交付的演示是 `search → diagnose → context`。先让用户选对一条可追溯的项目记忆，再让其他 agent 使用明确选中的内容。任务 9–12 已在开发分支完成，复现步骤与 Windows 验收记录见[交接文档](../../../HANDOFF.md)。
+本次交付的演示是 `search → diagnose → context`。先让用户选对一条可追溯的项目记忆，再让其他 agent 使用明确选中的内容。任务 9–12 已在开发分支完成，复现步骤与 Windows 验收记录见[交接文档](../../../handoff.md)。
 
 | 实施前 release CLI 实测 | demo | other |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ assert!(!serialized.contains("synthetic-private-marker"));
 
 ## 任务 12 · 用发行 CLI 验收 Markdown 和 JSON
 
-**文件** 新建 `src/context_output.rs`、`tests/context_cli.rs`，修改 `src/main.rs`、`src/cli.rs`、`README.md`、`HANDOFF.md` 和 `INITIALIZE.md`。将仍指向任务 1 的接手说明更新到实际基线。
+**文件** 新建 `src/context_output.rs`、`tests/context_cli.rs`，修改 `src/main.rs`、`src/cli.rs`、`README.md`、`handoff.md` 和 `INITIALIZE.md`。将仍指向任务 1 的接手说明更新到实际基线。
 
 **接口** 增加 `chm memory context --project demo --ids ID1,ID2 [--format md|json] [--max-items N] [--max-bytes N]`。输出只写 stdout。渲染函数 `render(pack: &ContextPack, format: Format, max_items: usize, max_bytes: usize) -> Result<Vec<u8>>` 先生成完整缓冲区。
 
