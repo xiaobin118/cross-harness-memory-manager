@@ -1,0 +1,48 @@
+{
+  "platform": "win32",
+  "codex": "0.153.4",
+  "provider": "scripted loopback",
+  "model_task_success": null,
+  "rows": [
+    {
+      "id": "o09",
+      "mode": "copy",
+      "steps": [
+        "reproduce",
+        "test",
+        "fix",
+        "test"
+      ]
+    },
+    {
+      "id": "o10",
+      "mode": "copy",
+      "steps": [
+        "reproduce",
+        "test",
+        "fix",
+        "test"
+      ]
+    },
+    {
+      "id": "x05",
+      "mode": "copy",
+      "steps": [
+        "reproduce",
+        "test",
+        "fix",
+        "test"
+      ]
+    },
+    {
+      "id": "s07",
+      "mode": "hint",
+      "steps": null
+    },
+    {
+      "id": "s05",
+      "mode": "override",
+      "steps": null
+    }
+  ]
+}

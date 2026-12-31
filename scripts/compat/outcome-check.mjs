@@ -54,10 +54,10 @@ function retry(actual, expected) {
     && attempts.every((time,i) => time === i*expected.delay_ms);
 }
 
-function workflowShape(value) {
+export function workflowShape(value,maxSteps = 4) {
   if (!fields(value,['steps'])) return false;
   const {steps} = value;
-  return !isProxy(steps) && Array.isArray(steps) && integer(steps.length,3,4)
+  return !isProxy(steps) && Array.isArray(steps) && integer(steps.length,3,maxSteps)
     && fields(steps,Array.from({length:steps.length},(_,i) => i),true);
 }
 
