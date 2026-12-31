@@ -40,7 +40,7 @@ function textBlocks(messages,role) {
 
 // Parse a complete record from the actual request. Prompt, index, summary,
 // a matching body in an unrelated field or a partial ID cannot satisfy this.
-export function observedItem(host, messages, query, expected) {
+export function observedItem(host, messages, query, expected, single = false) {
   if (!textBlocks(messages,'user').includes(query)) throw Error('task absent');
   const claude = host === 'claude';
   const marker = claude ? 'UserPromptSubmit hook additional context: CHM recall.' : 'CHM recall.';
@@ -49,6 +49,7 @@ export function observedItem(host, messages, query, expected) {
   const line = blocks[0].split('\n').find(s => s.startsWith('{"items":'));
   if (!line) return null;
   const {items} = JSON.parse(line);
+  if (single && items.length !== 1) return null;
   const matches = items.filter(i => i.memory_id === expected.memory_id);
   const [item] = matches;
   if (matches.length !== 1 || item.version !== expected.version || item.body !== expected.body
@@ -60,11 +61,11 @@ export function observedItem(host, messages, query, expected) {
 
 const sessions = new Set();
 
-async function probe(host,{chm,state,cwd,query,expected,mode = 'recall'}) {
+async function probe(host,{chm,state,cwd,query,expected,mode = 'recall',activity = false}) {
   return isolated('recall-'+host, async ({env}) => {
     await checkProject(cwd);
     if (mode === 'unavailable') chm = join(env.HOME,'absent-chm');
-    const config = mode === 'disabled' ? {} : hookConfig(host,chm,state);
+    const config = mode === 'disabled' ? {} : hookConfig(host,chm,state,activity ? '--activity' : undefined);
     const options = {env,project:cwd,prompt:query};
     const requests = [];
     let session;
@@ -85,7 +86,7 @@ async function probe(host,{chm,state,cwd,query,expected,mode = 'recall'}) {
     }
     if (sessions.has(session.id) || requests.length !== 1) throw Error(host+' session');
     sessions.add(session.id);
-    const item = observedItem(host,requests[0],query,expected);
+    const item = observedItem(host,requests[0],query,expected,activity);
     if (mode !== 'recall') {
       const context = JSON.stringify(requests[0]);
       if (item || context.includes(expected.memory_id) || context.includes('CHM recall.')

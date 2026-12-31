@@ -15,11 +15,33 @@ export function localAbsolute(value) {
     && (process.platform === 'win32' ? /^[a-z]:[\\/]/i.test(value) : isAbsolute(value));
 }
 
-export function runRecall(chm,state,exec = spawnSync,{cwd,input,layered,expand}) {
+function childEnvironment() {
   const env = {};
   for (const name of ['SystemRoot','WINDIR','TMP','TEMP','TMPDIR','LANG','LC_ALL']) {
     if (process.env[name]) env[name] = process.env[name];
   }
+  return env;
+}
+
+// Trusted host callers supply fixed CLI arguments. Never accept arbitrary
+// command lines or JSON from a harness event at this boundary.
+export function callActivity(chm,state,args,record,exec = spawnSync) {
+  if (!localAbsolute(chm) || !localAbsolute(state)) return;
+  try {
+    const input = JSON.stringify(record);
+    if (Buffer.byteLength(input) > 8192) return;
+    const result = exec(chm,['--state-dir',state,'--json','memory','activity',...args],{
+      env:childEnvironment(),input,encoding:'utf8',windowsHide:true,timeout:1400,
+      killSignal:'SIGKILL',maxBuffer:16384,
+    });
+    if (result.error || result.status !== 0) return;
+    const reply = JSON.parse(result.stdout);
+    if (reply?.schema_version === 1) return reply;
+  } catch { /* optional diagnostics must not interrupt recall */ }
+}
+
+export function runRecall(chm,state,exec = spawnSync,{cwd,input,layered,expand}) {
+  const env = childEnvironment();
   const mode = expand ? ['--expand-codex',expand] : ['--query-stdin'];
   if (layered) mode.push('--layered-codex');
   let result;

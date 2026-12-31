@@ -16,7 +16,7 @@ const hashes = {
   'store.js':  'e2e27de23c6c4a0c9c1b18231bc0984a5d7bc134284e42fecb9260aa3b67e891',
 };
 
-async function stage(modules, {chm, state, mode}) {
+async function stage(modules, {chm, state, mode, activity}) {
   if (mode === 'write') {
     assert(absolutePath(process.env.CHM_DSH_PLUGIN), 'set CHM_DSH_PLUGIN to the absolute plugin path');
     const name = '@deepseek-ai/dsh-plugin-memory';
@@ -38,7 +38,7 @@ async function stage(modules, {chm, state, mode}) {
     await copyFile(new URL('../../integrations/recall-dsh/' + file, import.meta.url), join(dest, file));
   }
   if (mode === 'unavailable') chm = join(modules, 'absent-chm');
-  return {id:'chm-recall', name, config:{enabled:mode !== 'disabled', chm, state}};
+  return {id:'chm-recall', name, config:{enabled:mode !== 'disabled', chm, state, activity}};
 }
 
 async function stageMnemon(modules) {
@@ -76,7 +76,7 @@ function content(message) {
   return message.content?.map(part => part.text).join('\n') ?? '';
 }
 
-async function session({chm, state, cwd, query, call, mode, expected, mnemon = false}) {
+async function session({chm, state, cwd, query, call, mode, expected, activity, mnemon = false}) {
   const cli = process.env.CHM_DSH_CLI;
   assert(absolutePath(cli), 'set CHM_DSH_CLI to the absolute DSH lib/bin.js path');
   assert(absolutePath(cwd));
@@ -89,7 +89,7 @@ async function session({chm, state, cwd, query, call, mode, expected, mnemon = f
     const modules = join(profile, 'node_modules');
     const insert = [];
     if (mnemon) insert.push(await stageMnemon(modules));
-    if (!mnemon || !writing) insert.push(await stage(modules, {chm, state, mode}));
+    if (!mnemon || !writing) insert.push(await stage(modules, {chm, state, mode, activity}));
     await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([{insert}]), {flag:'wx'});
     let requests = 0;
     let observed;
@@ -107,6 +107,7 @@ async function session({chm, state, cwd, query, call, mode, expected, mnemon = f
           assert.equal(references.length, 1);
           const data = content(references[0]).split('CHM recall ·')[1].split('\n')[1];
           const items = JSON.parse(data);
+          if (activity) assert.equal(items.length,1);
           const hits = items.filter(i => i.memory_id === expected.memory_id);
           assert.equal(hits.length, 1);
           const {memory_id, version, source_id, harness, scope, body} = hits[0];
@@ -169,11 +170,11 @@ export async function writeMnemonDsh({cwd, body, id}) {
   return session({cwd, call, mode:'write', mnemon:true, query:'Save document ' + randomUUID()});
 }
 
-export async function probeDsh({chm, state, cwd, query, expected, mode = 'recall', mnemon = false}) {
+export async function probeDsh({chm, state, cwd, query, expected, mode = 'recall', activity, mnemon = false}) {
   assert(['recall', 'disabled', 'unavailable'].includes(mode));
   assert(query?.trim() && !query.includes('CHM recall ·'));
   if (expected) assert(!query.includes(expected.memory_id) && !query.includes(expected.body.trim()));
-  const result = await session({chm, state, cwd, query, expected, mode, mnemon});
+  const result = await session({chm, state, cwd, query, expected, mode, activity, mnemon});
   const report = {...result, version:result.host_version, first_request_verified:true};
   if (mode !== 'recall') return {...report, session_loaded:'unknown'};
   return {...report, mode:'automatic', session_loaded:true, body_verified:true, memory_version:result.version};

@@ -1,0 +1,48 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "adapter": "codex",
+  "codex_cli": false,
+  "synthetic": true,
+  "server_sha256": "cf2ff071a85389487b5fb0963cf40074fe8bd8e09d7466b8e02125df7ceb2e91",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "accepted": 4,
+  "rows": [
+    {
+      "id": "original",
+      "version": 1,
+      "status": "ok",
+      "observed": true,
+      "verdict": "matched",
+      "outcome": "accepted",
+      "attempts": 1
+    },
+    {
+      "id": "revised",
+      "version": 2,
+      "status": "ok",
+      "observed": true,
+      "verdict": "matched",
+      "outcome": "accepted",
+      "attempts": 1
+    },
+    {
+      "id": "override",
+      "version": 2,
+      "status": "ok",
+      "observed": true,
+      "verdict": "contradicted",
+      "outcome": "accepted",
+      "attempts": 1
+    },
+    {
+      "id": "miss",
+      "version": null,
+      "status": "no-match",
+      "observed": false,
+      "verdict": null,
+      "outcome": "accepted",
+      "attempts": 1
+    }
+  ]
+}

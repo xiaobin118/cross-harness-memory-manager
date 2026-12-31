@@ -3,7 +3,11 @@
 import {fileURLToPath} from 'node:url';
 import {localAbsolute} from './hook.mjs';
 
-export function hookConfig(host, chm, state, mode) {
+export function hookConfig(host, chm, state, ...options) {
+  const activity = options.at(-1) === '--activity';
+  if (activity) options.pop();
+  if (options.length > 1) throw Error('invalid recall mode');
+  const [mode] = options;
   const task = mode === '--task-codex' || mode === '--repair-checklist-codex';
   const entry = task ? 'task-context.mjs' : 'hook.mjs';
   const paths = [process.execPath, fileURLToPath(new URL(entry, import.meta.url)), chm, state];
@@ -23,19 +27,19 @@ export function hookConfig(host, chm, state, mode) {
     if (host === 'codex') handler.commandWindows = powershell;
     else Object.assign(handler,{shell:'powershell',command:powershell});
   }
-  if (mode) {
-    handler.command += ' ' + mode;
-    if (handler.commandWindows) handler.commandWindows += ' ' + mode;
+  for (const flag of [mode,activity && '--activity-'+host].filter(Boolean)) {
+    handler.command += ' ' + flag;
+    if (handler.commandWindows) handler.commandWindows += ' ' + flag;
   }
   return {hooks:{UserPromptSubmit:[{hooks:[handler]}]}};
 }
 
 if (import.meta.main) {
   try {
-    if (![5,6].includes(process.argv.length)) throw Error('usage');
+    if (![5,6,7].includes(process.argv.length)) throw Error('usage');
     console.log(JSON.stringify(hookConfig(...process.argv.slice(2)),null,2));
   } catch {
-    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex|--task-codex|--repair-checklist-codex]');
+    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex|--task-codex|--repair-checklist-codex] [--activity]');
     process.exitCode = 1;
   }
 }
