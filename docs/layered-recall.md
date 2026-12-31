@@ -109,4 +109,4 @@ Codex CLI 0.153.4 的六个 Windows 首轮请求验证了开关及实际提示�
 | M17 按需展开 | [单线程五轮、原生工具与撤权](session-expansion.md) | 独立 Linux 宿主复验，区分提示留存和实际读回 |
 | M18 撤销与循环 | [同名跨项目撤权、投影回流、派生隔离](session-expansion.md) | 扩展多次转发与并发变更对照 |
 | M19 分类型复核 | [五类休眠恢复与只读复核模拟](session-expansion.md) | 经用户验证提醒价值后再决定复核周期 |
-| M20 收益评测 | [四组离线配对](paired-session.md)与[本地小模型实测](model-plan.md) | 在新题上区分读取、资料使用与真实任务完成，验证原生工具发现率。越权即停止推广 |
+| M20 收益评测 | [四组离线配对](paired-session.md)、[本地模型](model-plan.md)与[交付物验证](task-outcomes.md) | 用新样本验证重复步骤、错误恢复和原生工具发现率。越权即停止推广 |

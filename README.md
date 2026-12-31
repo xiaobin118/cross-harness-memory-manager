@@ -121,7 +121,7 @@ npm run dev
 
 ### 在新任务中自动召回
 
-Codex 可选择[分层召回实验](docs/layered-recall.md)。用 [memory agent cards](docs/card-review.md) 按版本审核、纠正或移除背景提示。默认完整正文模式保持不变。
+Codex 可选择[分层召回实验](docs/layered-recall.md)。用 [memory agent cards](docs/card-review.md) 按版本审核、纠正或移除背景提示。需要按当前任务核对历史细节时，可用 [--task-codex](docs/task-outcomes.md) 每轮最多展开一条原文。默认完整正文模式保持不变。
 
 按[三宿主接入指南](docs/shared-recall.md#先在终端检查结果)为临时项目创建 `recall.json`，先运行以下只读查询。确认返回的是 `demo` 的最新正文后，再选择安装 [DSH 插件](docs/recall-dsh.md)或 [Claude Code 和 Codex 钩子](docs/recall-clients.md)。默认只读所在项目，跨项目共享要具体批准到单条记忆的版本。安装后，召回的正文会随任务发送给宿主配置的模型服务。
 
