@@ -28,6 +28,17 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 
 隔离运行时，调用方也可以通过全局 `--key-stdin` 向子进程管道写入 **32 个随机原始字节**，随后关闭管道。请使用安全随机源，不要输入口令、十六进制文本或换行。首次打开快照库时写入带 `stdin-v1:` 前缀的密钥标识。调用方须另行保管原密钥，标识不能恢复密钥。已有系统密钥的目录不能切换到该模式。后续访问密钥的命令需通过管道提供相同的密钥。`root`、`audit`、`diagnose` 和 `context` 无需密钥。此模式下无法同时从标准输入提供 `--take text` 的正文。可参考[独立进程测试](../tests/codex_cli.rs)。
 
+## 按当前任务召回
+
+先配置[状态目录中的项目映射和可选全局版本](shared-recall.md)。本命令使用绝对路径的 `STATE`，始终输出 JSON。省略 `--cwd` 时使用当前工作目录。
+
+```sh
+chm --state-dir STATE --json memory recall --cwd WORKSPACE --query orchard
+chm --state-dir STATE --json memory recall --cwd WORKSPACE --query-stdin --max-items 5 --max-bytes 16384
+```
+
+`--query` 和 `--query-stdin` 二选一，上限为 16 KiB UTF-8。召回不接收密钥，不能与 `--key-stdin` 同用。最大条数范围为 1–32，字节上限为 262144，包含整份 JSON 和换行。预算小到无法容纳空报告时命令失败。正常执行时请检查 `status`、`warnings` 及 `truncated`，不要只看退出码。只有 `items` 里的完整条目可供注入。
+
 ## 项目诊断与上下文导出
 
 将 `MEM` 换成检索结果里的 `memory_id`。多个 ID 用逗号分隔。命令使用已有采集记录，磁盘上未扫描的编辑不会自动反映到报告中。需要最新状态时先扫描。
@@ -128,12 +139,16 @@ cargo +stable test --locked --test review --test review_group --test review_barr
 ```sh
 chm --state-dir STATE --json memory projection bind MEM --root ROOT_ID --path shared.md
 chm --state-dir STATE --json memory projection plan BINDING_ID
-chm --state-dir STATE --json memory apply PLAN_ID
+chm --state-dir STATE --json memory projection diff PLAN_ID
+chm --state-dir STATE --json memory apply PLAN_ID --require-exportable
 chm --state-dir STATE --json memory undo OPERATION_ID
-chm --state-dir STATE --json memory apply REVERSE_PLAN_ID
+chm --state-dir STATE --json memory projection diff REVERSE_PLAN_ID
+chm --state-dir STATE --json memory apply REVERSE_PLAN_ID --require-exportable
 ```
 
 从 `binding.binding_id`、`plan.plan_id` 和 `receipt.operation_id` 取得下一步参数。预览会显示创建、替换、无变化或移除。撤销只生成反向计划，执行时仍校验端点状态。撤销首次创建会移除该文件，撤销替换则恢复备份原始字节。中央正文版本保持不变。
+
+`projection diff` 核对来源、计划、备份和目标后返回 `diff.before`、`diff.after`，缺失的一侧为 `null`。返回值可能含完整正文。取消时不执行 `apply` 即可。目标已变化时重新审阅，避免按旧内容覆盖。`--require-exportable` 在首次执行前复查预览的来源权限，只用于回写计划。桌面端使用此选项。中央合并和既有恢复流程仍可使用原先的 `apply` 命令。
 
 [回写服务](../src/projection.rs) 使用受校验的不可变快照作为备份，在文件发布前提交 `prepared` 操作。中断后再次执行同一 `apply`。目标等于计划结果时补确认，等于原始基线且计划仍有效时重试，其他可读内容则保留并进入冲突审阅。遇到文件占用或目录身份变化时停止写入。未决操作暂时阻止该记忆的其他更新。策略 v1 禁止导出敏感明文，也拒绝覆盖无法按该策略还原的敏感备份。
 

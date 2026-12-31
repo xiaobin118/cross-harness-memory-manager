@@ -1,6 +1,8 @@
 # Cross-Harness Memory Manager
 
-`chm` 是一个本地命令行工具。假设你在 DeepSeek Harness（DSH）里记下了发布步骤，换到 Claude Code 后想接着用。你可以按项目搜出这条记忆，查看指定版本，再决定复制一段 Markdown，还是把整份文件发布到 Claude 的 `shared.md`。
+`chm` 把 DeepSeek Harness（DSH）、Claude Code 和 Codex 的记忆汇集到本机。比如你在 DSH 中记下发布步骤，扫描后，Claude Code 和 Codex 就能在同一项目的新任务中自动读到对应版本。你也可以在桌面窗口中按项目检索、核对来源、预览回写和撤销。
+
+**选一个入口**　[桌面应用与截图](desktop/README.md) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
 
 [快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
 
@@ -17,7 +19,7 @@
 首次获取代码时，使用有仓库访问权限的账号克隆本教程对应的分支。已有这份代码可以跳过克隆。
 
 ```sh
-git clone --branch dev/environment-discovery https://github.com/xiaobin118/cross-harness-memory-manager.git
+git clone --branch dev/desktop-shared-recall https://github.com/xiaobin118/cross-harness-memory-manager.git
 ```
 
 进入 `cross-harness-memory-manager` 目录，确认能看到 `Cargo.toml`，然后构建。
@@ -100,6 +102,24 @@ chm --state-dir "$state" --json memory search 缓存 --project demo
 | `version` | `1` | `2` |
 
 另一个项目即使有同名、同内容的文件，也有独立的 `source_id`。再次扫描未改动的文件不会增加版本。
+
+### 在桌面端查看同一个项目
+
+按[桌面指南](desktop/README.md)安装系统依赖，在仓库根目录另开终端运行以下命令。选择上面创建的 `$state` 目录，打开 `demo`，搜索 `orchard`。核对详情中的记忆 ID 和版本是否与 CLI 一致。要试回写，先按[回写与撤销](#回写与撤销)登记独立的 Claude 临时目录，再在桌面窗口里预览差异并单独确认。
+
+```sh
+cd desktop
+npm ci
+npm run dev
+```
+
+### 在新任务中自动召回
+
+按[三宿主接入指南](docs/shared-recall.md#先在终端检查结果)为临时项目创建 `recall.json`，先运行以下只读查询。确认返回的是 `demo` 的最新正文后，再选择安装 [DSH 插件](docs/recall-dsh.md)或 [Claude Code 和 Codex 钩子](docs/recall-clients.md)。默认只读所在项目，跨项目共享要具体批准到单条记忆的版本。安装后，召回的正文会随任务发送给宿主配置的模型服务。
+
+```sh
+chm --state-dir "$state" --json memory recall --cwd "$lab" --query orchard
+```
 
 ## 项目诊断与上下文导出
 
