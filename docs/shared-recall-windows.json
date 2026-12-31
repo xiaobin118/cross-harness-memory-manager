@@ -1,0 +1,230 @@
+{
+  "schema_version": 1,
+  "platform": "win32",
+  "arch": "x64",
+  "node": "v24.15.0",
+  "synthetic": true,
+  "provider": "loopback mock",
+  "observation": "external",
+  "rounds": [
+    {
+      "version": 1,
+      "writer": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 2,
+        "mode": "write",
+        "tool": "memory_write",
+        "commit": "a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b",
+        "file_verified": true
+      },
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "version": "0.1.0-rc.8",
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 1
+        },
+        "claude": {
+          "version": "2.1.220",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "memory_version": 1,
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project"
+        },
+        "codex": {
+          "version": "0.153.4",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "memory_version": 1,
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project"
+        }
+      },
+      "load_status": {
+        "file_published": "unknown",
+        "session_loaded": "reported",
+        "tool_read": "unknown",
+        "recorded_sessions": 3
+      },
+      "repeat_scan": "unchanged"
+    },
+    {
+      "version": 2,
+      "writer": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 2,
+        "mode": "write",
+        "tool": "memory_write",
+        "commit": "a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b",
+        "file_verified": true
+      },
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "version": "0.1.0-rc.8",
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 2
+        },
+        "claude": {
+          "version": "2.1.220",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "memory_version": 2,
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project"
+        },
+        "codex": {
+          "version": "0.153.4",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+          "memory_version": 2,
+          "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+          "harness": "dsh",
+          "scope": "project"
+        }
+      },
+      "load_status": {
+        "file_published": "unknown",
+        "session_loaded": "reported",
+        "tool_read": "unknown",
+        "recorded_sessions": 3
+      },
+      "repeat_scan": "unchanged"
+    }
+  ],
+  "controls": {
+    "disabled": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "disabled",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      },
+      "claude": {
+        "version": "2.1.220",
+        "mode": "disabled",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      },
+      "codex": {
+        "version": "0.153.4",
+        "mode": "disabled",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      }
+    },
+    "unavailable": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "unavailable",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      },
+      "claude": {
+        "version": "2.1.220",
+        "mode": "unavailable",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      },
+      "codex": {
+        "version": "0.153.4",
+        "mode": "unavailable",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      }
+    }
+  },
+  "cross_project": "isolated",
+  "global_v1": "approved",
+  "global_hosts": {
+    "dsh": {
+      "host": "dsh",
+      "host_version": "0.1.0-rc.8",
+      "profile": "headless",
+      "requests": 1,
+      "mode": "automatic",
+      "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+      "version": "0.1.0-rc.8",
+      "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+      "harness": "dsh",
+      "scope": "global",
+      "first_request_verified": true,
+      "session_loaded": true,
+      "body_verified": true,
+      "memory_version": 1
+    },
+    "claude": {
+      "version": "2.1.220",
+      "mode": "automatic",
+      "session_loaded": true,
+      "body_verified": true,
+      "first_request_verified": true,
+      "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+      "memory_version": 1,
+      "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+      "harness": "dsh",
+      "scope": "global"
+    },
+    "codex": {
+      "version": "0.153.4",
+      "mode": "automatic",
+      "session_loaded": true,
+      "body_verified": true,
+      "first_request_verified": true,
+      "memory_id": "ba6daa276923da7f95bf77a7f525b4ac",
+      "memory_version": 1,
+      "source_id": "3ba7aa3ac17fd87ceb202575d6cf97f38e62b17b805f57ddbb99f29354f45973",
+      "harness": "dsh",
+      "scope": "global"
+    }
+  },
+  "global_v2": "stale-version"
+}

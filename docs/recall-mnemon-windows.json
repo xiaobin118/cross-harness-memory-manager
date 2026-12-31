@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "platform": "win32",
+  "arch": "x64",
+  "node": "v24.15.0",
+  "synthetic": true,
+  "provider": "loopback mock",
+  "writer": "dsh",
+  "host_version": "0.1.0-rc.8",
+  "profile": "headless",
+  "mnemon": "0.2.12",
+  "write_tool": "mnemon_document_manage",
+  "stable_ids": true,
+  "rescan_stable": true,
+  "rounds": [
+    {
+      "version": 1,
+      "write_requests": 2,
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "version": "0.1.0-rc.8",
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 1
+        },
+        "claude": {
+          "version": "2.1.220",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "memory_version": 1,
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project"
+        },
+        "codex": {
+          "version": "0.153.4",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "memory_version": 1,
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project"
+        }
+      },
+      "transient_load_status": {
+        "session_loaded": "reported",
+        "file_published": "unknown",
+        "tool_read": "unknown",
+        "recorded_sessions": 0
+      }
+    },
+    {
+      "version": 2,
+      "write_requests": 2,
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "version": "0.1.0-rc.8",
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 2
+        },
+        "claude": {
+          "version": "2.1.220",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "memory_version": 2,
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project"
+        },
+        "codex": {
+          "version": "0.153.4",
+          "mode": "automatic",
+          "session_loaded": true,
+          "body_verified": true,
+          "first_request_verified": true,
+          "memory_id": "fd0fbbea0cd49920802e165332bb6e94",
+          "memory_version": 2,
+          "source_id": "1cbd9a7e87dab6a72e215621fa491aeb7d184f95ca9fbce69009c66255c1e8b1",
+          "harness": "dsh",
+          "scope": "project"
+        }
+      },
+      "transient_load_status": {
+        "session_loaded": "reported",
+        "file_published": "unknown",
+        "tool_read": "unknown",
+        "recorded_sessions": 0
+      }
+    }
+  ],
+  "controls": {
+    "disabled": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "disabled",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      },
+      "claude": {
+        "version": "2.1.220",
+        "mode": "disabled",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      },
+      "codex": {
+        "version": "0.153.4",
+        "mode": "disabled",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      }
+    },
+    "unavailable": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "unavailable",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      },
+      "claude": {
+        "version": "2.1.220",
+        "mode": "unavailable",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      },
+      "codex": {
+        "version": "0.153.4",
+        "mode": "unavailable",
+        "session_loaded": "unknown",
+        "first_request_verified": true
+      }
+    }
+  },
+  "passed": true
+}

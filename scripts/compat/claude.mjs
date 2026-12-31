@@ -11,7 +11,7 @@ import {prepareFeedback, readId, verifiedRead} from './signed-feedback.mjs';
 
 // A temporary home does not isolate macOS Keychain or managed instructions.
 // WSL can also inherit Windows policies beyond the Linux filesystem.
-async function checkHost() {
+export async function checkHost() {
   if (process.platform === 'darwin') throw Error('keychain');
   if (/microsoft/i.test(release())) throw Error('managed');
   const policies = process.platform === 'win32'
@@ -62,15 +62,57 @@ function respond(res, request, readPath) {
   res.end();
 }
 
+export function checkAncestors(project) {
+  // Do not import instructions from directories above the temporary project.
+  for (let parent = dirname(project); ; parent = dirname(parent)) {
+    for (const file of ['CLAUDE.md','CLAUDE.local.md','.claude/CLAUDE.md','.claude/rules','.git']) {
+      if (existsSync(join(parent, file))) throw Error('unsafe ancestor');
+    }
+    if (parent === dirname(parent)) break;
+  }
+}
+
+export async function claudeSession({exe, bash, project, env, mode, prompt, allowRead = false}, inspect) {
+  return modelServer((req, res, body) => {
+    if (req.method !== 'POST' || req.url.split('?')[0] !== '/v1/messages') {
+      res.writeHead(404);
+      return res.end();
+    }
+    const request = JSON.parse(body);
+    respond(res, request, inspect(request));
+  }, async base => {
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) throw Error('loopback');
+    const child = {
+      ...env, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: 'local-only-placeholder',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+      CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+      CLAUDE_CODE_DISABLE_ARTIFACT: '1',
+    };
+    if (bash) child.CLAUDE_CODE_GIT_BASH_PATH = bash;
+    if (mode !== 'default') child.CLAUDE_CODE_DISABLE_AUTO_MEMORY = mode === 'enabled' ? '0' : '1';
+    // The offline Linux acceptance guest can be CPU-emulated.
+    const options = {cwd: project, env: child, timeout: process.platform === 'linux' ? 180000 : 60000};
+    const info = await run(exe, ['--version'], options);
+    const version = info.stdout.match(/^\d+\.\d+\.\d+/)?.[0];
+    if (info.code !== 0 || !version) throw Error('version');
+    const args = [
+      '-p', prompt, '--model', 'claude-sonnet-4-6', '--no-session-persistence', '--output-format', 'json',
+      '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--disable-slash-commands', '--permission-mode', 'dontAsk',
+      ...(allowRead ? ['--tools','Read','--allowedTools','Read'] : ['--tools','']),
+    ];
+    const result = await run(exe, args, options);
+    if (result.code !== 0) throw Error('session');
+    const turn = JSON.parse(result.stdout);
+    if (!turn.session_id || turn.is_error || turn.result !== 'OK') throw Error('turn');
+    return {version, id:turn.session_id};
+  });
+}
+
 async function probe(exe, bash, mode, withIndex = true, chm) {
   return isolated('claude', async ({dir, project, env}) => {
-    // Do not import instructions from directories above the temporary project.
-    for (let parent = dirname(project); ; parent = dirname(parent)) {
-      for (const file of ['CLAUDE.md','CLAUDE.local.md','.claude/CLAUDE.md','.claude/rules','.git']) {
-        if (existsSync(join(parent, file))) throw Error('unsafe ancestor');
-      }
-      if (parent === dirname(parent)) break;
-    }
+    checkAncestors(project);
     const memory = join(dir, 'memory');
     await mkdir(memory);
     const index = 'CHM_INDEX_' + randomUUID();
@@ -87,60 +129,31 @@ async function probe(exe, bash, mode, withIndex = true, chm) {
     if (mode !== 'default') settings.autoMemoryEnabled = mode === 'enabled';
     await writeFile(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(settings));
     const matches = [];
-    return modelServer((req, res, body) => {
-      if (req.method !== 'POST' || req.url.split('?')[0] !== '/v1/messages') {
-        res.writeHead(404);
-        return res.end();
-      }
-      const request = JSON.parse(body);
+    const session = await claudeSession({
+      exe, bash, project, env, mode, prompt, allowRead:Boolean(submit),
+    }, request => {
       if (JSON.stringify(request.messages ?? []).includes(prompt)) {
         if (submit && matches.length === 1) {
           matches.push({tool_read:verifiedRead(request.messages, readPath, files[0][1])});
-          return respond(res, request);
+          return;
         }
         const context = JSON.stringify([request.system, request.messages]);
         matches.push({index_loaded: context.includes(index), topic_loaded: context.includes(topic)});
-        if (submit && matches.length === 1) return respond(res, request, readPath);
+        if (submit && matches.length === 1) return readPath;
       }
-      respond(res, request);
-    }, async base => {
-      if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) throw Error('loopback');
-      const child = {
-        ...env, ANTHROPIC_BASE_URL: base, ANTHROPIC_API_KEY: 'local-only-placeholder',
-        CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
-        CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
-        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
-        CLAUDE_CODE_DISABLE_ARTIFACT: '1',
-      };
-      if (bash) child.CLAUDE_CODE_GIT_BASH_PATH = bash;
-      if (mode !== 'default') child.CLAUDE_CODE_DISABLE_AUTO_MEMORY = mode === 'enabled' ? '0' : '1';
-      // The offline Linux acceptance guest can be CPU-emulated.
-      const options = {cwd: project, env: child, timeout: process.platform === 'linux' ? 180000 : 60000};
-      const info = await run(exe, ['--version'], options);
-      const version = info.stdout.match(/^\d+\.\d+\.\d+/)?.[0];
-      if (info.code !== 0 || !version) throw Error('version');
-      const args = [
-        '-p', prompt, '--model', 'claude-sonnet-4-6', '--no-session-persistence', '--output-format', 'json',
-        '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-        '--disable-slash-commands', '--permission-mode', 'dontAsk',
-        ...(submit ? ['--tools','Read','--allowedTools','Read'] : ['--tools','']),
-      ];
-      const result = await run(exe, args, options);
-      if (result.code !== 0 || matches.length !== (submit ? 2 : 1)) throw Error('session');
-      const turn = JSON.parse(result.stdout);
-      if (!turn.session_id || turn.is_error || turn.result !== 'OK') throw Error('turn');
-      let files_unchanged = withIndex === existsSync(join(memory, 'MEMORY.md'));
-      for (const [name, text] of files) {
-        if ((await readFile(join(memory, name), 'utf8')) !== text) files_unchanged = false;
-      }
-      const evidence = {...matches[0], ...matches[1], files_unchanged};
-      if (submit) evidence.feedback = await submit(evidence);
-      return {version, id: turn.session_id, evidence};
     });
+    if (matches.length !== (submit ? 2 : 1)) throw Error('session');
+    let files_unchanged = withIndex === existsSync(join(memory, 'MEMORY.md'));
+    for (const [name, text] of files) {
+      if ((await readFile(join(memory, name), 'utf8')) !== text) files_unchanged = false;
+    }
+    const evidence = {...matches[0], ...matches[1], files_unchanged};
+    if (submit) evidence.feedback = await submit(evidence);
+    return {...session, evidence};
   });
 }
 
-try {
+if (import.meta.main) try {
   const {positionals, values:{chm}} = parseArgs({options:{chm:{type:'string'}}, allowPositionals:true});
   const [exe, bash] = positionals;
   if (positionals.length > 2 || !exe || !isAbsolute(exe) || (bash && !isAbsolute(bash)) || chm === '') throw Error('usage');

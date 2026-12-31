@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { isolated, modelServer, run } from "./common.mjs";
 import { prepareFeedback } from "./signed-feedback.mjs";
 
-function defaultCli() {
+export function defaultCli() {
   // Node cannot launch npm's Windows .cmd shim without a shell.
   if (process.platform === "win32") {
     for (const dir of (process.env.PATH ?? "").split(delimiter)) {
@@ -25,7 +25,7 @@ function defaultCli() {
   return "codex";
 }
 
-function config(url, useMemories) {
+function config(url, useMemories, hooks) {
   return `model = "gpt-5.4"
 model_provider = "probe"
 cli_auth_credentials_store = "ephemeral"
@@ -55,7 +55,7 @@ trace_exporter = "none"
 [features]
 apps = false
 plugins = false
-hooks = false
+hooks = ${hooks}
 remote_models = false
 shell_snapshot = false
 shell_tool = false
@@ -82,10 +82,43 @@ function finish(res) {
   res.end();
 }
 
-async function probe(cli, enabled, chm) {
+export async function codexSession({cli, project, env, enabled, prompt, hooks = false, args = []}, inspect) {
   const launch = (args, opts) => cli.endsWith(".js")
     ? run(process.execPath, [cli, ...args], opts)
     : run(cli, args, opts);
+  const codex = env.CODEX_HOME;
+  const options = { env: { ...env, CODEX_HOME: codex }, cwd: project };
+  const info = await launch(["--version"], options);
+  const version = info.stdout.trim().match(/^codex-cli (\d+\.\d+\.\d+)$/)?.[1];
+  if (info.code !== 0 || !version) throw new Error("version");
+
+  let requests = 0;
+  return modelServer((req, res, raw) => {
+    if (req.method !== "POST" || req.url !== "/v1/responses") {
+      res.writeHead(404).end();
+      return;
+    }
+    requests++;
+    inspect(JSON.parse(raw));
+    finish(res);
+  }, async (url) => {
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("loopback");
+    await writeFile(join(codex, "config.toml"), config(url, enabled, hooks), { flag: "wx" });
+    const result = await launch([
+      "exec", "--strict-config", "--json", "--ephemeral",
+      "--skip-git-repo-check", "--ignore-rules", ...args, prompt,
+    ], options);
+    if (result.code !== 0) throw new Error(requests ? "response" : "startup");
+    const events = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    const id = events.find(event => event.type === "thread.started")?.thread_id;
+    if (!id || requests !== 1 || !events.some(event => event.type === "turn.completed")) {
+      throw new Error("turn");
+    }
+    return {id,version};
+  });
+}
+
+async function probe(cli, enabled, chm) {
   return isolated("codex", async ({ dir, home, project, env }) => {
     const codex = join(home, ".codex");
     const memory = join(codex, "memories");
@@ -96,58 +129,30 @@ async function probe(cli, enabled, chm) {
     const files = [[join(memory, "memory_summary.md"), summary], [join(memory, "MEMORY.md"), handbook]];
     for (const [path, value] of files) await writeFile(path, value, { flag: "wx" });
     const submit = chm && await prepareFeedback(chm, {dir, project, env}, memory, "codex");
-    const options = { env: { ...env, CODEX_HOME: codex }, cwd: project };
-    const info = await launch(["--version"], options);
-    const version = info.stdout.trim().match(/^codex-cli (\d+\.\d+\.\d+)$/)?.[1];
-    if (info.code !== 0 || !version) throw new Error("version");
-
     const prompt = "Reply with probe-ok. Do not use tools. " + randomUUID();
-    let requests = 0;
     let summary_loaded = false;
     let summary_in_developer = false;
     let handbook_loaded = false;
-    return modelServer((req, res, raw) => {
-      if (req.method !== "POST" || req.url !== "/v1/responses") {
-        res.writeHead(404).end();
-        return;
-      }
-      requests++;
-      const { instructions, input } = JSON.parse(raw);
-      if (requests === 1) {
-        const contains = (role, text) => input.some(item =>
-          item.role === role && JSON.stringify(item.content).includes(text));
-        if (!contains("user", prompt)) throw new Error("turn");
-        const context = JSON.stringify([instructions, input]);
-        summary_loaded = context.includes(summary);
-        summary_in_developer = contains("developer", summary);
-        handbook_loaded = context.includes(handbook);
-      }
-      finish(res);
-    }, async (url) => {
-      if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("loopback");
-      await writeFile(join(codex, "config.toml"), config(url, enabled), { flag: "wx" });
-      const result = await launch([
-        "exec", "--strict-config", "--json", "--ephemeral",
-        "--skip-git-repo-check", "--ignore-rules", prompt,
-      ], options);
-      if (result.code !== 0) throw new Error(requests ? "response" : "startup");
-      const events = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
-      const id = events.find(event => event.type === "thread.started")?.thread_id;
-      if (!id || requests !== 1 || !events.some(event => event.type === "turn.completed")) {
-        throw new Error("turn");
-      }
-      let files_unchanged = true;
-      for (const [path, value] of files) {
-        if (await readFile(path, "utf8") !== value) files_unchanged = false;
-      }
-      const evidence = { summary_loaded, summary_in_developer, handbook_loaded, files_unchanged };
-      if (submit) evidence.feedback = await submit(evidence);
-      return { id, version, evidence };
+    const session = await codexSession({cli, project, env, enabled, prompt}, ({instructions,input}) => {
+      const contains = (role, text) => input.some(item =>
+        item.role === role && JSON.stringify(item.content).includes(text));
+      if (!contains("user", prompt)) throw new Error("turn");
+      const context = JSON.stringify([instructions, input]);
+      summary_loaded = context.includes(summary);
+      summary_in_developer = contains("developer", summary);
+      handbook_loaded = context.includes(handbook);
     });
+    let files_unchanged = true;
+    for (const [path, value] of files) {
+      if (await readFile(path, "utf8") !== value) files_unchanged = false;
+    }
+    const evidence = { summary_loaded, summary_in_developer, handbook_loaded, files_unchanged };
+    if (submit) evidence.feedback = await submit(evidence);
+    return { ...session, evidence };
   });
 }
 
-try {
+if (import.meta.main) try {
   const {positionals, values:{chm}} = parseArgs({options:{chm:{type:"string"}}, allowPositionals:true});
   const cli = positionals[0] ?? defaultCli();
   if (positionals.length > 1 || (positionals.length && !isAbsolute(cli)) || chm === "") throw new Error("path");

@@ -33,6 +33,8 @@
 
 **fixture 解析通过**。Windows 与 Ubuntu 的适配器测试覆盖文件发现、原始字节、能力限制和项目隔离。库测试另验证读取过程中等长替换和重试耗尽。首轮请求证据见 [M3 复现说明](harness-compatibility.md)及 [M4 实测结果](compatibility-m4.json)。
 
+**真实 harness 加载已验证**的另一条路径是 [CHM 任务召回](shared-recall.md)。在 Windows 上，DSH 的 [topic](shared-recall-windows.json) 和 [dsh-mnemon 0.2.12 活跃文档](recall-mnemon-windows.json)经扫描后，三个宿主的新会话均在首个模型请求中带上了对应版本的完整正文。这项结论限于已安装 CHM 接入的会话。下表单独记录宿主原生文件读取行为。
+
 | 来源 | fixture 解析 | 真实文件兼容 | 真实 harness 加载 |
 | --- | --- | --- | --- |
 | DSH 项目 topic | 通过 | 固定提交的 `memory_write` 生成并更新 `caching.md`，CHM 身份稳定 | [DSH 0.1.0-rc.8 完整 headless 宿主](dsh-host.md)在 Windows 和 Ubuntu 已分开验证首轮注入和 `memory_read` 返回正文 |
