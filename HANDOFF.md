@@ -1,12 +1,12 @@
 # 开发交接 · 桌面端与三宿主召回
 
-## 当前开发分支
+## 当前主分支
 
 [主动整理与可恢复遗忘](docs/memory-curation.md)沿用 v7 库和现有签名证据。CLI 负责元数据、按版本固定、1 至 30 天休眠以及反馈排序。可选 Python 工具在本地分析明确授权的普通正文。不要把召回命中当作已使用，或把相似度当作合并授权。复验新功能用 `cargo +stable test --test agents --test recall` 和文档中的 Python 测试。
 
 [从 Windows 管理 WSL](docs/wsl.md)通过系统启动器在所选发行版运行同版本 Linux CHM。Windows 端只传递参数和结果。桌面端沿用原生选择器，识别两种 WSL 共享路径。用 [PowerShell 合成验收](scripts/compat/wsl-management.ps1)复验。WSL 管理与独立 Linux 内核的宿主加载验收分别记录。
 
-`dev/desktop-shared-recall` 基于 `dev/environment-discovery` 的 `a9ceb90`。中央库仍为 v7。先读[桌面启动、测试和截图](desktop/README.md)与[按任务共享记忆](docs/shared-recall.md)。桌面端调用同版本的 CLI，回写与撤销用 `projection diff` 预览，再通过 `apply --require-exportable` 确认。自动召回需要管理员维护状态目录中的 `recall.json`，不会改写个人宿主设置。
+`main` 已包含目录发现、共享召回、WSL 管理和桌面整理，中央库仍为 v7。先读[桌面启动、测试和截图](desktop/README.md)与[按任务共享记忆](docs/shared-recall.md)。桌面端调用同版本的 CLI，回写与撤销用 `projection diff` 预览，再通过 `apply --require-exportable` 确认。整理页仅修改 `recall.json` 中当前项目的策略，不代为授权工作区、全局版本或宿主钩子。
 
 Windows 本机的 [DSH topic](docs/shared-recall-windows.json) 和 [Mnemon 文档](docs/recall-mnemon-windows.json)记录区分了真实宿主发出的模型请求与 CHM 解析结果。普通召回不会产生加载回执。Windows [原生窗口与系统目录选择已实测](desktop/README.md#windows-原生窗口实测)。[集成评审](docs/desktop-recall-review.md)记录了两项修复、安装包内容核验和便携版启动结果。后续在干净的 Windows 用户环境验证安装和卸载，在[独立 Linux 环境](docs/native-linux-recall.md)复验三宿主请求、原生窗口与安装包。
 

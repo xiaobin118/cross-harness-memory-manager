@@ -36,6 +36,8 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 
 通过 `chm --state-dir STATE --json memory agent curate --project demo` 查看本项目可审阅版本、最近有效签名读取、重要性和休眠状态，不返回正文。可选的 `recall.json` 顶层 `curation` 策略在自动召回的条数限制之前生效。详见[按项目启用和恢复](memory-curation.md)。
 
+用 `agent policy --project demo --expected TOKEN --edit 7` 保存 7 天策略，`TOKEN` 取自最新的 `curation.policy_token`。使用 `agent analyze --project demo --item ID@VERSION --semantic` 只分析授权版本。高级分析依赖[本地 Python 环境与模型](../desktop/README.md#启用本地模型)，不会由桌面端自动安装。
+
 先配置[状态目录中的项目映射和可选全局版本](shared-recall.md)。本命令使用绝对路径的 `STATE`，始终输出 JSON。省略 `--cwd` 时使用当前工作目录。
 
 ```sh

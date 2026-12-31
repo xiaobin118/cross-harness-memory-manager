@@ -1,6 +1,6 @@
 # 让 Agent 帮你判断该用哪条记忆
 
-**状态**　使用示例和实验基于 [`be5c8d4`](https://github.com/xiaobin118/cross-harness-memory-manager/tree/be5c8d47bdcdb227058c5bc6cfa9613ca2c290f8)。后半部分是设计提案，尚未新增运行时命令、授权机制或数据库表。
+**当前入口**　可从[桌面整理页](../desktop/README.md#记忆整理)或[整理命令](memory-curation.md)检查重复候选、过期标记与使用反馈。下文保留基于 [`be5c8d4`](https://github.com/xiaobin118/cross-harness-memory-manager/tree/be5c8d47bdcdb227058c5bc6cfa9613ca2c290f8) 的早期实验和设计提案，实际功能以当前命令和界面为准。
 
 建议先解决一个常见问题。DSH 说生产端口是 8080，Claude 说是 9090。下一次发布时，Agent 应当指出分歧、说明证据，并在缺乏依据时停下来。两份文件都要保留。
 

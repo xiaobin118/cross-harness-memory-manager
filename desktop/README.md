@@ -12,6 +12,38 @@
 - 正文按 Markdown 排版。链接与图片只显示文字，不访问外部资源，原始 HTML 不渲染。点击右上角的「查看原文」可以核对完整文本和 Markdown 标记。回写差异始终使用原始文本。
 - 点击来源行可逐项检查文件发布、会话加载、工具读取、来源 ID 和绑定位置。缺少观测时这三项均保留「未知」。
 
+## 记忆整理
+
+选择项目，点击左侧「记忆整理」。初次进入只读取元数据，界面按重要性显示可审阅的当前版本。工具读回统计仅计算有效签名的独立会话。悬停可核对最近的读回时间和完整 ID。
+
+![整理页中选中的两个版本、固定记忆和休眠记忆](screenshots/curation.png)
+
+1. 右上角打开「自动召回设置」。可保留默认排序、启用反馈排序，或选择闲置 7 天、30 天后休眠。先确认预计影响的条数。保存只修改当前项目的策略。未配置工作目录映射时，仍需按[接入指南](../docs/shared-recall.md)完成设置。
+2. 在「休眠」中点击图钉，核对版本后选择「恢复并固定」。取消固定后按原策略重新判断。固定不会改变跨项目授权。恢复到默认排序会清除本项目的固定版本。
+3. 勾选最多 64 条记忆，点击「分析所选」。核对文件名、短 ID 和版本后确认。基础检查显示原文摘录、完全相同的正文和过期标记。词面或语义分析会提取代表性原句并给出相似候选。数字或否定词有变化时先检查冲突。建议不会执行合并、写回或删除。
+
+![本地模型识别中英文相似内容](screenshots/semantic-review.png)
+
+### 启用本地模型
+
+基础检查无需安装 Python。高级分析在记忆库所在系统运行。使用 Windows 本地库时，在可信的 CHM 仓库根目录打开 PowerShell 7。以下命令在用户目录中创建独立环境并下载固定版本的模型。已有同名目录时，请先核对其来源及内容。
+
+```powershell
+python -m venv "$HOME/.chm-tools/venv"
+& "$HOME/.chm-tools/venv/Scripts/python.exe" -m pip install -r scripts/curation/requirements.txt
+& "$HOME/.chm-tools/venv/Scripts/hf.exe" download Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q config.json special_tokens_map.json tokenizer_config.json tokenizer.json model_optimized.onnx --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --local-dir "$HOME/.chm-tools/model"
+```
+
+Linux 或 WSL 请在相应用户下运行。WSL 还需更新发行版中的 `~/.local/bin/chm`。
+
+```bash
+python3 -m venv "$HOME/.chm-tools/venv"
+"$HOME/.chm-tools/venv/bin/python" -m pip install -r scripts/curation/requirements.txt
+"$HOME/.chm-tools/venv/bin/hf" download Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q config.json special_tokens_map.json tokenizer_config.json tokenizer.json model_optimized.onnx --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --local-dir "$HOME/.chm-tools/model"
+```
+
+安装后刷新项目。实际分析使用随 CLI 编译的脚本和隔离的 Python，模型仅从本地读取，运行前核对文件摘要。若已有环境，可在启动本机应用前设置 `CHM_CURATION_PYTHON` 和 `CHM_CURATION_MODEL`，分别指向可信解释器和模型目录的绝对路径。请勿将解释器放在待分析项目内。Windows 端不会把这些路径传给 WSL，建议在发行版中使用上述默认目录。更多细节见[评分、证据和隐私边界](../docs/memory-curation.md)。
+
 ## 在 Windows 打开 WSL 记忆库
 
 先[安装发行版内的 Linux CLI 并登记项目](../docs/wsl.md)。点击「选择状态目录」，输入例如 `\\wsl.localhost\Ubuntu\home\me\.chm` 或 `\\wsl$\Ubuntu\home\me\.chm`。检查侧栏中的发行版和 Linux 状态目录。所有操作交由该发行版默认用户的 `~/.local/bin/chm` 执行。切换库需要重新预览回写。管道密钥库请使用 CLI。
@@ -80,7 +112,7 @@ npm test
 
 端到端测试在浏览器加载生产界面，以测试进程替代目录对话框和 IPC 传输，复用同一份 Rust 请求处理代码并运行真实 CLI。测试检查项目内命中顺序、版本、取消后字节不变、执行及撤销、目标漂移与裁决、空库、无命中、扫描失败与受限条目。它不模拟系统凭据，也不验证操作系统原生交互。
 
-设置 `CHM_SCREENSHOTS=1` 后运行测试可重新生成以下合成数据截图。
+测试覆盖设置保存、恢复与取消固定、授权前不读取正文、版本变化拒绝输出和项目切换。设置 `CHM_CURATION_PYTHON`、`CHM_CURATION_MODEL` 后还会用真实的本地模型验证跨语言重复候选。设置 `CHM_SCREENSHOTS=1` 后运行测试可重新生成合成数据截图。
 
 [选择目录](screenshots/welcome.png) · [记忆列表](screenshots/library.png) · [阅读与来源](screenshots/search.png) · [回写差异](screenshots/projection.png) · [发布状态](screenshots/published.png) · [撤销预览](screenshots/undo.png) · [冲突审阅](screenshots/review.png)
 

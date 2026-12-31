@@ -67,7 +67,8 @@ function Invoke-Memory([string[]]$Command) {
     if ($Command -contains '--query-stdin') {
         $bytes = $utf8.GetBytes('orchard')
     }
-    if ($Command[0] -in @('agent','search','projection','apply','undo')) {
+    if (($Command[0] -eq 'agent' -and $Command[1] -eq 'manage') -or
+        $Command[0] -in @('search','projection','apply','undo')) {
         $arguments += '--key-stdin'
         $bytes = $key
     }
@@ -171,6 +172,20 @@ try {
     $other = Invoke-Memory @('recall','--cwd',$guestHome,'--query-stdin')
     Assert-Probe ($other.status -eq 'unmapped' -and $other.items.Count -eq 0) 'unmapped isolation'
 
+    $stage = 'curation'
+    $view = (Invoke-Memory (@('agent','curate') + $scope)).curation
+    Assert-Probe ($view.mapped -and $view.items.Count -eq 2 -and
+        $view.items.memory_id -notcontains $restricted) 'ordinary heads only'
+    foreach ($edit in @('7', "pin:${memory}@2", "unpin:${memory}@2", 'off')) {
+        $change = @('agent','policy','--expected',$view.policy_token,'--edit',$edit) + $scope
+        Assert-Probe ((Invoke-Memory $change).saved) "policy edit $edit"
+        $view = (Invoke-Memory (@('agent','curate') + $scope)).curation
+        $item = $view.items | Where-Object memory_id -eq $memory
+        Assert-Probe ($view.mapped -and $item.version -eq 2 -and
+            $item.pinned -eq ($edit -like 'pin:*') -and
+            $view.feedback_ranking -eq ($edit -ne 'off')) 'versioned policy'
+    }
+
     # A separate empty Claude root isolates publication from all three sources.
     $stage = 'preview'
     $outputRoot = (Invoke-Memory (@('root','add','--harness','claude','--path',$target) + $scope)).root
@@ -210,6 +225,7 @@ try {
     codex = 'keep-private'
     search = 'v2'
     recall = @('v2','unmapped')
+    curation = @('7','pin-v2','unpin-v2','off')
     projection = @('preview','apply','undo')
     passed = $true
 } | ConvertTo-Json -Depth 3

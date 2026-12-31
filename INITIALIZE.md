@@ -39,7 +39,7 @@ git pull --ff-only
 git status --short --branch
 ```
 
-要验收 M9–M12，在干净工作区切换到 `dev/m9-m12`。请使用全新测试状态目录。首次正常打开已有中央库将自动升级到 **schema v7**。先停止所有旧进程，备份中央状态和独立发送端并核对密钥可恢复，再升级接收端和发送模块。详见[升级与对账](docs/feedback-termination.md)。
+`main` 还包含 M9–M12、[目录发现](docs/environment-discovery.md)、[桌面应用](desktop/README.md)、[三宿主召回](docs/shared-recall.md)和[记忆整理](docs/memory-curation.md)。请使用全新测试状态目录。首次正常打开已有中央库将自动升级到 **schema v7**。先停止所有旧进程，备份中央状态和独立发送端并核对密钥可恢复，再升级接收端和发送模块。详见[升级与对账](docs/feedback-termination.md)。
 
 在仓库根目录运行下面的检查。Windows 文件测试需能在临时目录创建链接并设置文件访问权限。
 

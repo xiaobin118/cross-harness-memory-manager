@@ -23,7 +23,7 @@
 首次获取代码时，使用有仓库访问权限的账号克隆本教程对应的分支。已有这份代码可以跳过克隆。
 
 ```sh
-git clone --branch dev/desktop-shared-recall https://github.com/xiaobin118/cross-harness-memory-manager.git
+git clone https://github.com/xiaobin118/cross-harness-memory-manager.git
 ```
 
 进入 `cross-harness-memory-manager` 目录，确认能看到 `Cargo.toml`，然后构建。
@@ -226,6 +226,8 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 撤销首次创建会移除目标文件，中央库里的第 2 版和 DSH 原文件仍然保留。练习结束后，用 `$lab`（PowerShell）或 `printf '%s\n' "$lab"`（Bash）查看路径，核对后可在文件管理器里删除这次的临时目录。
 
 ## 让 Agent 发现和管理记忆
+
+**在桌面端操作。** 打开已有状态目录，选择项目和[记忆整理](desktop/README.md#记忆整理)。右上角可启用反馈排序或 7 天、30 天休眠。选中条目后点击「分析所选」，确认版本后再读取正文。基础检查随程序提供，跨语言语义比较需另装本地模型。
 
 **让 Agent 主动整理。** 登记并扫描后，用 `chm --state-dir STATE --json memory agent curate --project orchard` 查看每条记忆的版本、最近签名工具读取、重要性和休眠状态。命令只输出元数据。授权正文后可以在本机提取摘要、查找中英文语义重复、检查过期标记。按项目开启 7 天或 30 天休眠后，闲置记忆会退出自动召回，仍能手动搜索和恢复。详见[主动整理、反馈排序与可恢复遗忘](docs/memory-curation.md)。
 

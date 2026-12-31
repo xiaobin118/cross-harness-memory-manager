@@ -29,6 +29,15 @@ chm --state-dir STATE --json memory agent curate --project orchard
 
 ## 启用与恢复
 
+从[桌面整理页](../desktop/README.md#记忆整理)可直接调整本项目的策略和固定版本。CLI 也可使用 `agent curate` 返回的 `curation.policy_token` 作为保存前置条件。每次修改后重新获取令牌。目录未映射时，创建的配置保留空的项目映射与全局列表。编辑不会打开任何宿主钩子。
+
+```sh
+chm --state-dir STATE --json memory agent policy --project orchard --expected TOKEN --edit 7
+chm --state-dir STATE --json memory agent policy --project orchard --expected NEW_TOKEN --edit pin:ID@VERSION
+```
+
+`--edit` 可取 1 至 30 的整数天数、`rank`（仅反馈排序）、`off`（取消本项目策略和固定版本）、`pin:ID@VERSION` 或 `unpin:ID@VERSION`。固定操作需要已有策略和可审阅的当前版本。保存使用注册表锁、策略令牌复核和临时文件替换。直接编辑文件时请避免同时在桌面端保存。
+
 在[三宿主召回映射](shared-recall.md)使用的私有 `STATE/recall.json` 中添加顶层 `curation`。请保留原有的 `projects` 和 `global`。下面是演示用的完整文件，工作目录要换成实际绝对路径，Windows 可用 `C:/work/orchard`。所有使用该文件的 CLI 要先升级。
 
 ```json
@@ -49,6 +58,12 @@ chm --state-dir STATE --json memory agent curate --project orchard
 这个开关只影响 CHM 的自动召回。宿主原有的文件加载、历史、FTS 索引、备份和原文都会保留。需要彻底删除数据时不能靠休眠。
 
 ## 授权后在本机生成摘要和重复候选
+
+若已按[桌面安装说明](../desktop/README.md#启用本地模型)准备了本地环境，可从同版 CLI 直接使用内嵌脚本。省略 `--semantic` 会改用词面分析。
+
+```sh
+chm --state-dir STATE --json memory agent analyze --project orchard --item ID_A@1 --item ID_B@2 --semantic
+```
 
 Python 工具独立于召回钩子运行。默认依赖 NumPy 和 scikit-learn，语义模式额外使用 [FastEmbed](https://github.com/qdrant/fastembed) 和 [Qdrant 量化多语 MiniLM](https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/tree/faf4aa4225822f3bc6376869cb1164e8e3feedd0)。直接复用模型与推理库，仓库中不包含权重。准备一个独立的 Python 3.12 环境，在可信的 CHM 源码目录执行下列安装。所有安装和下载都在分析记忆前完成。
 
