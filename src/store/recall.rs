@@ -1,6 +1,6 @@
 //! A trusted per-state routing table. Neither a repository nor a model may
 //! supply a project or broaden an approved global revision at query time.
-use super::{ContextItem, ContextPolicy, Store, query::SearchMode};
+use super::{ContextItem, ContextPolicy, Store, load_status::Policy, query::SearchMode};
 use crate::{
     Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
     vault::Vault,
@@ -17,11 +17,13 @@ use std::{
 
 #[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Routes {
+pub(super) struct Routes {
     schema_version: u32,
     projects: Vec<Mapping>,
     #[serde(default)]
     global: Vec<Grant>,
+    #[serde(default)]
+    pub(super) curation: Vec<Policy>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -40,7 +42,7 @@ struct Grant {
 }
 
 impl Routes {
-    fn load(state: &Path) -> Result<Self> {
+    pub(super) fn load(state: &Path) -> Result<Self> {
         let file = state.join("recall.json");
         if !check_components(&file)? || !file.is_file() {
             return Err(Error::RootUnavailable);
@@ -52,7 +54,12 @@ impl Routes {
         }
         let config: Self = serde_json::from_slice(&buf)?;
         let mut granted = HashSet::new();
+        let mut owners = HashSet::new();
         if config.schema_version != SCHEMA_VERSION
+            || config
+                .curation
+                .iter()
+                .any(|rule| !rule.valid() || !owners.insert(&rule.project))
             || config.global.len() > 64
             || config.global.iter().any(|g| {
                 g.project.trim().is_empty()
@@ -211,15 +218,38 @@ fn collect(
     let sources = std::iter::once((project, Vec::new())).chain(shared);
     for (owner, grants) in sources {
         let global = owner != project;
-        let pins: Vec<_> = grants
-            .iter()
-            .map(|g| (g.memory_id.as_str(), g.version))
-            .collect();
+        // Apply the owner's inactivity window before LIMIT and phrase fallback.
+        // A pin can never create or upgrade a cross-project grant.
+        let rule = config.curation.iter().find(|rule| rule.project == owner);
+        let curated = if let Some(rule) = rule {
+            let ids = grants.iter().map(|g| g.memory_id.as_str()).collect();
+            Some(store.curate_locked(owner, rule, global.then_some(&ids))?)
+        } else {
+            None
+        };
+        let pins: Vec<_> = match &curated {
+            Some(report) => report
+                .items
+                .iter()
+                .filter(|i| {
+                    !i.dormant
+                        && (!global
+                            || grants
+                                .iter()
+                                .any(|g| g.memory_id == i.memory_id && g.version == i.version))
+                })
+                .map(|i| (i.memory_id.as_str(), i.version, i.importance))
+                .collect(),
+            None => grants
+                .iter()
+                .map(|g| (g.memory_id.as_str(), g.version, 0))
+                .collect(),
+        };
         let search = |mode| {
             store.search_locked(
                 owner,
                 query,
-                global.then_some(pins.as_slice()),
+                (global || curated.is_some()).then_some(pins.as_slice()),
                 max_items as i64 + 1,
                 mode,
             )

@@ -183,6 +183,11 @@ enum Memory {
 
 #[derive(Subcommand)]
 enum AgentCommand {
+    /// Inspect usage, importance and automatic recall eligibility without exporting text.
+    Curate {
+        #[arg(long)]
+        project: String,
+    },
     /// Enroll approved candidates, scan this project and suggest next steps.
     /// Never export bodies, resolve conflicts or publish changes.
     Manage {
@@ -608,6 +613,9 @@ impl Cli {
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Agent(subcommand) => match subcommand {
+                    AgentCommand::Curate { project } => {
+                        self.print_result("curation", store.curate(project)?)
+                    }
                     AgentCommand::Manage { .. } => unreachable!("handled before opening the store"),
                     AgentCommand::Cursor { .. } => {
                         unreachable!("cursor uses a read-only connection")

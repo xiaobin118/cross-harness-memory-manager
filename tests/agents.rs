@@ -16,6 +16,8 @@ const SESSION: &str = "synthetic-session-canary";
 const LIST: &[&str] = &["evidence", "list", "--project", "demo"];
 const STATUS: &[&str] = &["load-status", "--project", "demo", "--authenticated-only"];
 
+#[path = "agents/curation.rs"]
+mod curation;
 #[path = "agents/lineage.rs"]
 mod lineage;
 

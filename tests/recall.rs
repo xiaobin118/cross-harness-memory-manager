@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+#[path = "recall/curation.rs"]
+mod curation;
 use std::{
     fs,
     io::Write,

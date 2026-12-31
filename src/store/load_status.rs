@@ -1,6 +1,9 @@
 //! A projection receipt only proves publication. Caller observations are
 //! scoped to one binding watermark and never enter the durable event log.
+mod curation;
 mod history;
+pub use curation::Curation;
+pub(super) use curation::Policy;
 mod lineage;
 mod wire;
 use super::{Store, diagnose};
@@ -221,6 +224,18 @@ impl<K> Store<'_, K> {
         let dir = diagnose::state(&self.db)?;
         let _registry = registry::read_lock(dir)?;
         let _capture = collector::lock(dir)?;
+        self.with_endpoints_locked(project, behavior, selected, action)
+    }
+
+    // A session hook already holds shared locks and uses a read-only store.
+    fn with_endpoints_locked<T>(
+        &self,
+        project: &str,
+        behavior: TransactionBehavior,
+        selected: Option<&HashSet<&str>>,
+        action: impl FnOnce(&Transaction<'_>, &str, Endpoints) -> Result<T>,
+    ) -> Result<T> {
+        let dir = diagnose::state(&self.db)?;
         let scope = project_scope(project);
         let roots = registry::list(dir)?;
         let harnesses: HashMap<_, _> = roots

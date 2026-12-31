@@ -68,7 +68,7 @@ impl<K> Store<'_, K> {
         &self,
         project: &str,
         query: &str,
-        allowed: Option<&[(&str, u64)]>,
+        allowed: Option<&[(&str, u64, u8)]>,
         limit: i64,
         mode: SearchMode,
     ) -> Result<Vec<MemorySummary>> {
@@ -135,17 +135,20 @@ impl<K> Store<'_, K> {
                 SELECT f.memory_id, NULL, 1 FROM memory_fts f
                 WHERE ?3 IS NOT NULL AND f.scope = ?1 AND instr(f.body, ?3) > 0
                   AND f.memory_id NOT IN (SELECT memory_id FROM ranked)
+             ), eligible AS MATERIALIZED (
+                SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS version,
+                       json_extract(value,'$[2]') AS importance FROM json_each(?6)
              )
              SELECT r.memory_id, r.version, r.scope, 1
              FROM hits h JOIN revisions r ON r.memory_id = h.memory_id AND r.scope = ?1
               AND r.version = (SELECT MAX(version) FROM revisions WHERE memory_id = h.memory_id)
+             LEFT JOIN eligible e ON e.id=r.memory_id AND e.version=r.version
              WHERE r.memory_id NOT IN (
                SELECT memory_id FROM bindings WHERE source_id IN (SELECT value FROM json_each(?5))
              )
-             AND (?6 IS NULL OR (r.memory_id, r.version) IN (
-                SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(?6)
-             ))
-             ORDER BY h.tier, h.score, r.memory_id LIMIT ?7",
+             AND (?6 IS NULL OR e.id IS NOT NULL)
+             ORDER BY h.tier, h.score * (1.0 + COALESCE(e.importance,0)/400.0),
+                      e.importance DESC, r.memory_id LIMIT ?7",
         )?;
         let rows = statement.query_map(
             params![

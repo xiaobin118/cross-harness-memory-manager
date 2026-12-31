@@ -75,7 +75,7 @@ pub struct StoredEvidence {
     pub session_ref: String,
     pub producer: String,
     #[serde(flatten)]
-    observation: Observation,
+    pub(super) observation: Observation,
     pub recorded_at: i64,
     pub current: bool,
 }
@@ -91,7 +91,7 @@ fn clock(db: &Connection) -> Result<i64> {
     Ok(db.query_row("SELECT unixepoch()", [], |r| r.get(0))?)
 }
 
-fn history(
+pub(super) fn history(
     db: &Connection,
     scope: &str,
     session: Option<&str>,
