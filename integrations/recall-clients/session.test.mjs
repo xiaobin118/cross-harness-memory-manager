@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {createCodexSession} from './session.mjs';
+import {createTrustedSession} from './trusted-session.mjs';
 
 const cwd = process.cwd();
 const chm = join(cwd,'mock chm');
@@ -104,6 +105,18 @@ test('structured exchange fields stay inside the host on success and denial', ()
   assert.deepEqual(session.call({ticket}),{
     success:false,contentItems:[{type:'inputText',text:'CHM recall · restricted'}],
   });
+});
+
+test('trusted session passes records and status codes without any presentation fields', () => {
+  const results = [reply(math,style),reply(note),reply()];
+  const session = createTrustedSession(chm,state,{exec:() => results.shift()});
+  const result = session.prepare('teach',[other]);
+  assert.deepEqual(result,{
+    turn:{status:'ok',tickets:[ticket,other]},items:[math],truncated:false,warnings:[],
+  });
+  assert.deepEqual(session.call({ticket}),{success:true,material:note,truncated:false,warnings:[]});
+  assert.deepEqual(session.call({ticket}),{success:false,status:'no-match'});
+  assert.deepEqual(session.call({ticket}),{success:false,status:'restricted'});
 });
 
 test('wrong or unavailable expansion never delivers a body and invalidates the ticket', () => {

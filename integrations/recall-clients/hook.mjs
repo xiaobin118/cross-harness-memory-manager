@@ -1,19 +1,22 @@
 // UserPromptSubmit for Claude Code and Codex. No host tokens, transcript,
 // prompt text or CHM stderr belong in the UI's diagnostic channel.
-import {localAbsolute,notice,submit,createReader} from './exchange.mjs';
-export {localAbsolute};
+import {submit,createReader} from './exchange.mjs';
+import {notice,contextText,renderHook} from './presentation.mjs';
+export {localAbsolute} from './cli-transport.mjs';
 
 export function runHook(event, chm, state, exec = undefined) {
-  return submit(event,chm,state,exec).output;
+  if (event?.hook_event_name !== 'UserPromptSubmit') return notice('invalid-input');
+  return renderHook(submit(event,chm,state,exec));
 }
 
 // Only the trusted host can tell which hints survived compaction. Never infer
 // this from prompt contents, session IDs or a prior invocation.
 export function runLayeredHook(event, chm, state, retainedTickets = [], exec, onEligible) {
-  const {status,eligible,output} = submit(event,chm,state,exec,retainedTickets);
+  if (event?.hook_event_name !== 'UserPromptSubmit') return notice('invalid-input');
+  const records = submit(event,chm,state,exec,retainedTickets);
   try {
-    if (status === 'ok') onEligible?.(eligible);
-    return output;
+    if (records.status === 'ok') onEligible?.(records.eligible);
+    return renderHook(records);
   } catch {
     return notice('invalid-response');
   }
@@ -23,8 +26,8 @@ export function runLayeredHook(event, chm, state, retainedTickets = [], exec, on
 export function createCodexReader(chm, state, exec = undefined) {
   const read = createReader(chm,state,exec);
   return ticket => {
-    const {output} = read(ticket);
-    return output.hookSpecificOutput?.additionalContext ?? output.systemMessage;
+    const records = read(ticket);
+    return records.status === 'ok' ? contextText(records) : notice(records.status).systemMessage;
   };
 }
 

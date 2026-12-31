@@ -229,3 +229,31 @@ test('only Codex can explicitly select layered hints in generated commands', () 
   assert.throws(() => hookConfig('codex',chm,state,'--unknown'));
   assert.doesNotMatch(JSON.stringify(hookConfig('codex',chm,state)),/layered/);
 });
+
+test('only complete escaped envelopes within the byte limit can authorize pins', () => {
+  const hint = '中文<>';
+  const make = hint => ({items:[{...candidate,hint}],truncated:false,warnings:[]});
+  const initial = JSON.stringify(make(hint)).replaceAll('<','\\u003c').replaceAll('>','\\u003e');
+  const exact = hint + 'x'.repeat(8000-Buffer.byteLength(initial));
+  const deliveries = [];
+  const attempt = text => runLayeredHook(event,chm,state,[],
+    () => result({...ok,...make(text)}),pins => deliveries.push(pins));
+  const output = attempt(exact);
+  assert.equal(Buffer.byteLength(output.hookSpecificOutput.additionalContext.split('\n').at(-1)),8000);
+  assert.deepEqual(attempt(exact+'x'),{systemMessage:'CHM recall · budget-exceeded'});
+  assert.equal(deliveries.length,1);
+  assert.equal(deliveries[0][0].ticket,ticket);
+  assert.ok(!('hint' in deliveries[0][0]));
+});
+
+test('unknown CLI failure codes and synchronous launcher errors remain private', () => {
+  for (const exec of [
+    () => { throw Error('private diagnostic'); },
+    () => ({status:1,stderr:JSON.stringify({schema_version:1,error:'private diagnostic'})}),
+  ]) {
+    assert.deepEqual(runLayeredHook(event,chm,state,[],exec,assert.fail),{
+      systemMessage:'CHM recall · unavailable',
+    });
+    assert.equal(createCodexReader(chm,state,exec)(ticket),'CHM recall · unavailable');
+  }
+});

@@ -2,14 +2,14 @@
 import {submit,createReader} from './exchange.mjs';
 import {requestsSource} from './read-policy.mjs';
 
-const denied = () => ({success:false,text:'CHM recall · restricted'});
+const denied = () => ({success:false,status:'restricted'});
 const pin = ({memory_id,source_id,version,harness,scope}) =>
   JSON.stringify([memory_id,source_id,version,harness,scope]);
 
 export function createTrustedSession(chm,state,{exec,readPolicy} = {}) {
   const explicit = readPolicy === 'explicit';
   if (readPolicy !== undefined && !explicit) throw Error('invalid read policy');
-  const empty = status => ({items:[],turn:{additionalContext:'',tickets:[],status,
+  const empty = status => ({items:[],turn:{tickets:[],status,
     ...(explicit ? {readableTickets:[]} : {})}});
   const cwd = process.cwd();
   const reader = createReader(chm,state,exec);
@@ -21,8 +21,7 @@ export function createTrustedSession(chm,state,{exec,readPolicy} = {}) {
     try {
       if (process.cwd() !== cwd) return empty('unmapped');
       // Retention affects delivery only. Rebuild authority from the current eligible pins.
-      const event = {hook_event_name:'UserPromptSubmit',cwd,prompt};
-      const {status,items,eligible,output} = submit(event,chm,state,exec,retainedTickets);
+      const {status,items,eligible,truncated,warnings} = submit({cwd,prompt},chm,state,exec,retainedTickets);
       if (status !== 'ok') return empty(status);
       for (const item of eligible) {
         if (active.has(item.ticket)) {
@@ -31,8 +30,7 @@ export function createTrustedSession(chm,state,{exec,readPolicy} = {}) {
         }
         active.set(item.ticket,pin(item));
       }
-      const additionalContext = output.hookSpecificOutput?.additionalContext ?? '';
-      const turn = {additionalContext,tickets:[...active.keys()],status:'ok'};
+      const turn = {tickets:[...active.keys()],status:'ok'};
       if (explicit) {
         const sources = eligible.filter(i => i.kind !== 'preference');
         reset();
@@ -43,7 +41,7 @@ export function createTrustedSession(chm,state,{exec,readPolicy} = {}) {
         }
         turn.readableTickets = [...active.keys()];
       }
-      return {turn,items};
+      return {turn,items,truncated,warnings};
     } catch {
       reset();
       return empty('unavailable');
@@ -62,16 +60,16 @@ export function createTrustedSession(chm,state,{exec,readPolicy} = {}) {
       if (!active.has(ticket)) return denied();
       const expected = active.get(ticket);
       if (explicit) reset(); // Spend the attempt even on a failed or stale read.
-      const {status,items,output} = reader(ticket);
+      const {status,items,truncated,warnings} = reader(ticket);
       if (status !== 'ok') {
         active.delete(ticket);
-        return {success:false,text:output.systemMessage};
+        return {success:false,status};
       }
       if (items.length !== 1 || pin(items[0]) !== expected) {
         active.delete(ticket);
         return denied();
       }
-      return {success:true,text:output.hookSpecificOutput.additionalContext,material:items[0]};
+      return {success:true,material:items[0],truncated,warnings};
     } catch {
       reset();
       return denied();

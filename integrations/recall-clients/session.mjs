@@ -1,4 +1,5 @@
 // Only call(args) is model-facing. Never return host-only records alongside the tool response.
+import {notice,contextText} from './presentation.mjs';
 import {createTrustedSession} from './trusted-session.mjs';
 
 export function createCodexSession(chm,state,options = {}) {
@@ -14,11 +15,13 @@ export function createCodexSession(chm,state,options = {}) {
   };
 
   function prepare(prompt,retainedTickets = []) {
-    return session.prepare(prompt,retainedTickets).turn;
+    const {turn,...records} = session.prepare(prompt,retainedTickets);
+    return {additionalContext:contextText(records),...turn};
   }
 
   function call(args) {
-    const {success,text} = session.call(args);
+    const {success,status,material,truncated,warnings} = session.call(args);
+    const text = success ? contextText({items:[material],truncated,warnings}) : notice(status).systemMessage;
     return {success,contentItems:[{type:'inputText',text}]};
   }
 
