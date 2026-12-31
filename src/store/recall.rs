@@ -262,6 +262,25 @@ fn collect(
         Ok(project) => project,
         Err(status) => return Ok(Report::empty(status)),
     };
+    // Resolve a turn once, before any per-owner work. An opt-out should
+    // not inspect grants, source snapshots or curation history.
+    enum Plan<'a> {
+        Full(&'a str),
+        Layered(layered::Lookup<'a>),
+    }
+    let plan = match request {
+        RecallRequest::Full(query) => Plan::Full(query.trim()),
+        RecallRequest::ExpandCodex(ticket) => Plan::Layered(layered::Lookup::Expand(ticket)),
+        RecallRequest::LayeredCodex(query) => {
+            let Some((topic, explicit_style)) = layered::task(query) else {
+                return Ok(Report::empty("no-match"));
+            };
+            Plan::Layered(layered::Lookup::Suggest {
+                topic,
+                explicit_style,
+            })
+        }
+    };
     // Use existing files only. Even a missing or older library must not be
     // initialized or migrated by a session-start hook. Fail fast on contention.
     let registry_lock = existing_lock(state, "roots.lock")?;
@@ -294,7 +313,7 @@ fn collect(
         )?;
         if version == Some(grant.version) {
             shared.entry(&grant.project).or_default().push(grant);
-        } else if matches!(request, RecallRequest::Full(_)) {
+        } else if matches!(plan, Plan::Full(_)) {
             report.warnings.insert("stale-version");
         }
     }
@@ -328,32 +347,35 @@ fn collect(
                 .map(|g| (g.memory_id.as_str(), g.version, 0))
                 .collect(),
         };
-        let RecallRequest::Full(query) = request else {
-            let approved = (global || curated.is_some()).then_some(pins.as_slice());
-            layered::route(
-                &store,
-                &mut report,
-                layered::Route {
-                    cards: &config.codex_cards,
-                    project,
-                    owner,
-                    cwd,
-                    approved,
-                    request,
-                    max_items,
-                },
-            )?;
-            if report.truncated
-                || (matches!(request, RecallRequest::ExpandCodex(_)) && !report.items.is_empty())
-            {
-                break;
+        let query = match plan {
+            Plan::Full(query) => query,
+            Plan::Layered(lookup) => {
+                let approved = (global || curated.is_some()).then_some(pins.as_slice());
+                layered::route(
+                    &store,
+                    &mut report,
+                    layered::Route {
+                        cards: &config.codex_cards,
+                        project,
+                        owner,
+                        cwd,
+                        approved,
+                        lookup,
+                        max_items,
+                    },
+                )?;
+                if report.truncated
+                    || (matches!(lookup, layered::Lookup::Expand(_)) && !report.items.is_empty())
+                {
+                    break;
+                }
+                continue;
             }
-            continue;
         };
         let search = |mode| {
             store.search_locked(
                 owner,
-                query.trim(),
+                query,
                 (global || curated.is_some()).then_some(pins.as_slice()),
                 max_items as i64 + 1,
                 mode,

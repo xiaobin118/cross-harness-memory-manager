@@ -1,7 +1,7 @@
 //! Opt-in, owner-reviewed annotations. No text from an imported topic can
 //! register itself as a hint, change a grant or select a tool.
 mod review;
-use super::{ContextPolicy, Error, Item, RecallRequest, Report, Result, Store, SystemKeys};
+use super::{ContextPolicy, Error, Item, Report, Result, Store, SystemKeys};
 use crate::model::{Harness, SourceId, identity};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::Path};
@@ -55,44 +55,16 @@ pub(super) struct Hint {
     ticket: String,
 }
 
-// Conservative fixture router. Prefer a concrete repair over a mention of
-// the previous lesson. Don't guess the domain on an unrelated prompt.
-fn task(query: &str) -> Option<(&'static str, bool)> {
-    let text = query.to_ascii_lowercase();
-    let has = |terms: &[&str]| {
-        terms.iter().any(|&term| {
-            if !term.is_ascii() {
-                return text.contains(term);
-            }
-            let bytes = text.as_bytes();
-            text.match_indices(term).any(|(i, _)| {
-                (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
-                    && !bytes
-                        .get(i + term.len())
-                        .is_some_and(u8::is_ascii_alphanumeric)
-            })
-        })
-    };
-    let explicit_style = has(&[
-        "简短", "简报", "简洁", "只要", "不要", "英文", "brief", "concise", "english", "skip",
-    ]);
-    let topic = if has(&["修复", "调试", "排查", "fix", "debug"]) {
-        if !has(&["react"]) {
-            return None;
-        }
-        "react"
-    } else if has(&["教我", "学习", "讲解", "解释", "teach", "learn", "explain"]) {
-        if has(&["self-attention", "self attention", "自注意力"]) {
-            "attention"
-        } else if has(&["事件驱动", "event-driven", "event driven", "rabbitmq"]) {
-            "events"
-        } else {
-            return None;
-        }
-    } else {
-        return None;
-    };
-    Some((topic, explicit_style))
+mod intent;
+pub(super) use intent::task;
+
+#[derive(Clone, Copy)]
+pub(super) enum Lookup<'a> {
+    Suggest {
+        topic: &'static str,
+        explicit_style: bool,
+    },
+    Expand(&'a str),
 }
 
 pub(super) struct Route<'a> {
@@ -101,7 +73,7 @@ pub(super) struct Route<'a> {
     pub owner: &'a str,
     pub cwd: &'a Path,
     pub approved: Option<&'a [(&'a str, u64, u8)]>,
-    pub request: RecallRequest<'a>,
+    pub lookup: Lookup<'a>,
     pub max_items: usize,
 }
 
@@ -116,16 +88,6 @@ pub(super) fn route(
         "global"
     };
     let cwd = dunce::canonicalize(route.cwd)?;
-    let intent = match route.request {
-        RecallRequest::LayeredCodex(query) => {
-            let Some(intent) = task(query) else {
-                return Ok(());
-            };
-            Some(intent)
-        }
-        RecallRequest::ExpandCodex(_) => None,
-        RecallRequest::Full(_) => return Err(Error::InvalidInput),
-    };
     for card in route.cards {
         if card.project != route.owner
             || route.approved.is_some_and(|pins| {
@@ -136,7 +98,10 @@ pub(super) fn route(
         {
             continue;
         }
-        if let Some((topic, explicit_style)) = intent
+        if let Lookup::Suggest {
+            topic,
+            explicit_style,
+        } = route.lookup
             && ((explicit_style && card.kind == "preference")
                 || !card.topics.iter().any(|t| t == topic))
         {
@@ -149,7 +114,7 @@ pub(super) fn route(
         // This is a lookup key, never a capability. The prefix avoids
         // opening unrelated snapshots for an expansion request.
         let key = identity(("codex-v1", &cwd, route.project, card))?;
-        if let RecallRequest::ExpandCodex(t) = route.request
+        if let Lookup::Expand(t) = route.lookup
             && !t.starts_with(&key[..16])
         {
             continue;
@@ -174,7 +139,7 @@ pub(super) fn route(
         };
         let snapshot = identity((&key, &item.source_id, &item.binding_snapshot))?;
         let ticket = format!("{}{}", &key[..16], &snapshot[..16]);
-        if let RecallRequest::ExpandCodex(expected) = route.request {
+        if let Lookup::Expand(expected) = route.lookup {
             if ticket == expected {
                 report.items.push(Item::Full { scope, item });
                 break;

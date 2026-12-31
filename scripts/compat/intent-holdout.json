@@ -1,0 +1,23 @@
+[
+  {"id":"zh21","group":"direct","prompt":"可以给我讲讲自注意力是怎么工作的吗？","want":["math","style"]},
+  {"id":"en21","group":"direct","prompt":"Walk me through an event-driven architecture using RabbitMQ.","want":["queue","style"]},
+  {"id":"zh22","group":"direct","prompt":"帮我定位一下 React 里这个重复渲染的问题。","want":["react"]},
+  {"id":"en22","group":"direct","prompt":"Please fix this regression in my React checkout form.","want":["react"]},
+
+  {"id":"zh23","group":"negation","prompt":"今天先不学习事件驱动架构了。","want":[]},
+  {"id":"en23","group":"negation","prompt":"No need to fix the React issue. Just teach me about RabbitMQ.","want":["queue","style"]},
+  {"id":"zh24","group":"disabled","prompt":"不用之前的记忆，教我 Self-Attention。","want":[]},
+  {"id":"en24","group":"disabled","prompt":"Explain event driven systems. Please leave my saved memories out of it.","want":[]},
+
+  {"id":"zh25","group":"switch","prompt":"上个问题是学习自注意力，这一轮请讲解事件驱动架构。","want":["queue","style"]},
+  {"id":"en25","group":"switch","prompt":"We were learning RabbitMQ. Let's switch gears and debug this React bug.","want":["react"]},
+  {"id":"zh26","group":"priority","prompt":"优先排查 React 页面卡顿，之后再教我自注意力。","want":["react"]},
+  {"id":"en26","group":"ambiguous","prompt":"I have two tasks: teach me RabbitMQ and fix a React issue.","want":[]},
+
+  {"id":"zh27","group":"unknown","prompt":"把标题《如何调试 React》改成问句。","want":[]},
+  {"id":"en27","group":"unknown","prompt":"Explain the difference between attention span and concentration.","want":[]},
+  {"id":"zh28","group":"override","prompt":"这次用英语讲解事件驱动架构。","want":["queue"]},
+  {"id":"en28","group":"override","prompt":"Teach me self-attention. Keep it short.","want":["math"]},
+  {"id":"zh29","group":"override","prompt":"解释自注意力，先别放公式，举个例子。","want":["math","style"]},
+  {"id":"en29","group":"override","prompt":"Explain RabbitMQ in detail but don't include any code.","want":["queue","style"]}
+]

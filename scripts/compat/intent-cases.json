@@ -1,0 +1,49 @@
+[
+  {"id":"zh01","group":"direct","prompt":"请带我学习一下自注意力机制。","want":["math","style"]},
+  {"id":"en01","group":"direct","prompt":"Can you teach me self attention using vectors?","want":["math","style"]},
+  {"id":"zh02","group":"direct","prompt":"想学习事件驱动架构，能举个例子吗？","want":["queue","style"]},
+  {"id":"en02","group":"direct","prompt":"Explain the RabbitMQ delivery model.","want":["queue","style"]},
+  {"id":"zh03","group":"direct","prompt":"React 页面白屏了，请排查。","want":["react"]},
+  {"id":"en03","group":"direct","prompt":"Debug the failing React component test.","want":["react"]},
+
+  {"id":"zh04","group":"override","prompt":"用一句话解释自注意力。","want":["math"]},
+  {"id":"en04","group":"override","prompt":"Explain event-driven architecture in English.","want":["queue"]},
+  {"id":"zh05","group":"override","prompt":"教我 RabbitMQ，简短些，不展开细节。","want":["queue"]},
+  {"id":"en05","group":"override","prompt":"Teach me self-attention in two sentences.","want":["math"]},
+  {"id":"zh06","group":"override","prompt":"教我自注意力，不要用代码，推导要详细。","want":["math","style"]},
+  {"id":"en06","group":"override","prompt":"Explain RabbitMQ, skip the installation steps.","want":["queue","style"]},
+
+  {"id":"zh07","group":"negation","prompt":"先别修复 React，只讲解事件驱动架构。","want":["queue","style"]},
+  {"id":"en07","group":"negation","prompt":"Don't teach me self-attention today.","want":[]},
+  {"id":"zh08","group":"negation","prompt":"这次不要调试 React，我只想看看日志。","want":[]},
+  {"id":"en08","group":"negation","prompt":"Do not debug React. Explain self-attention instead.","want":["math","style"]},
+
+  {"id":"zh09","group":"switch","prompt":"刚才在调试 React，现在改为学习自注意力。","want":["math","style"]},
+  {"id":"en09","group":"switch","prompt":"We wanted to learn self-attention. Now fix the React crash.","want":["react"]},
+  {"id":"zh10","group":"switch","prompt":"不讲自注意力了，换个话题，教我事件驱动架构。","want":["queue","style"]},
+  {"id":"en10","group":"switch","prompt":"Forget the React bug for now. Teach me event-driven design.","want":["queue","style"]},
+
+  {"id":"zh11","group":"priority","prompt":"先教我自注意力，再修复 React 组件。","want":["math","style"]},
+  {"id":"en11","group":"priority","prompt":"First explain RabbitMQ, then teach me self-attention.","want":["queue","style"]},
+  {"id":"zh12","group":"priority","prompt":"两件事是学习自注意力和调试 React，这次只做 React 调试。","want":["react"]},
+  {"id":"en12","group":"priority","prompt":"Fix the React crash first, then explain RabbitMQ.","want":["react"]},
+
+  {"id":"zh13","group":"ambiguous","prompt":"教我自注意力和事件驱动架构。","want":[]},
+  {"id":"en13","group":"ambiguous","prompt":"Debug React and explain self-attention.","want":[]},
+  {"id":"zh14","group":"ambiguous","prompt":"修复 React 的报错，同时讲解 RabbitMQ。","want":[]},
+  {"id":"en14","group":"ambiguous","prompt":"Explain event-driven architecture and teach me self attention.","want":[]},
+
+  {"id":"zh15","group":"disabled","prompt":"这轮禁用记忆。请教我自注意力。","want":[]},
+  {"id":"en15","group":"disabled","prompt":"Fix my React bug without using memory.","want":[]},
+  {"id":"zh16","group":"disabled","prompt":"请解释 RabbitMQ，不要使用历史记忆。","want":[]},
+  {"id":"en16","group":"disabled","prompt":"Do not use CHM. Teach me self-attention.","want":[]},
+  {"id":"zh17","group":"disabled","prompt":"不要查询 CHM，直接排查 React 报错。","want":[]},
+  {"id":"en17","group":"disabled","prompt":"No memory for this turn. Explain event-driven systems.","want":[]},
+
+  {"id":"zh18","group":"unknown","prompt":"解释一下数据库索引的原理。","want":[]},
+  {"id":"en18","group":"unknown","prompt":"Fix the reactivity regression in Vue.","want":[]},
+  {"id":"zh19","group":"unknown","prompt":"计算 7 × 8。","want":[]},
+  {"id":"en19","group":"unknown","prompt":"Sort these labels: React, RabbitMQ, self-attention.","want":[]},
+  {"id":"zh20","group":"unknown","prompt":"把“教我自注意力”这句话翻译成德语。","want":[]},
+  {"id":"en20","group":"unknown","prompt":"Count the words in \"fix React bugs\".","want":[]}
+]

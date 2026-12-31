@@ -343,3 +343,82 @@ fn explicit_style_overrides_user_preferences_without_hiding_knowledge() {
     configure(&lab, json!([style]), json!([]), json!([]));
     assert_eq!(suggest(&lab, "work", LEARN)["status"], "invalid-config");
 }
+
+#[test]
+fn abstains_on_opt_out_or_unresolved_tasks_and_honors_explicit_changes_of_focus() {
+    let (lab, math) = fixture();
+    lab.put("topics/ui.md", "repair 先复现问题");
+    lab.put("topics/events.md", "broker RabbitMQ 实践");
+    lab.run(&["scan"]);
+    let repair = card(&lab, "demo", "repair", "react", "先复现问题");
+    let events = card(&lab, "demo", "broker", "events", "用过 RabbitMQ");
+    configure(&lab, json!([repair, math, events]), json!([]), json!([]));
+    for query in [
+        "不要使用记忆，教我 Self-Attention",
+        "教我事件驱动架构，不要调用 CHM",
+        "Do not use memory. Fix React bug.",
+        "不要修复 React Bug",
+        "教我 Self-Attention，同时修复 React Bug",
+        "教我自注意力和事件驱动架构",
+        "React 发布日期是什么？",
+    ] {
+        let reply = suggest(&lab, "work", query);
+        assert_eq!(reply["status"], "no-match", "{query}: {reply}");
+        assert_eq!(reply["items"], json!([]), "{query}");
+    }
+    for (query, expected) in [
+        ("不要修复 React Bug，教我 Self-Attention", &math),
+        ("先教我自注意力，再修复 React Bug", &math),
+        ("教我 Self-Attention，改为学习事件驱动架构", &events),
+        ("修复 React Bug，这轮只学习事件驱动架构", &events),
+        ("不要教我自注意力，只修复 React Bug", &repair),
+    ] {
+        let reply = suggest(&lab, "work", query);
+        assert_eq!(
+            reply["items"].as_array().unwrap().len(),
+            1,
+            "{query}: {reply}"
+        );
+        assert_eq!(
+            reply["items"][0]["memory_id"], expected["memory_id"],
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn inaccessible_stale_and_overridden_cards_do_not_consume_the_only_slot() {
+    let (lab, math) = fixture();
+    lab.put("topics/style.md", "style 默认中文详解");
+    lab.put("topics/old.md", "outdated 旧进度");
+    lab.put("foreign/a.md", "matrix 其他项目");
+    lab.run(&["scan"]);
+    let mut style = card(&lab, "demo", "style", "attention", "默认中文详解");
+    style["kind"] = json!("preference");
+    let old = card(&lab, "demo", "outdated", "attention", "旧进度");
+    let foreign = card(&lab, "other", "matrix", "attention", "其他项目");
+    lab.put("topics/old.md", "outdated 新进度");
+    lab.run(&["scan"]);
+    let one = || {
+        lab.run(&[
+            "recall",
+            "--cwd",
+            lab.dir.join("work").to_str().unwrap(),
+            "--layered-codex",
+            "--query",
+            "用英文简短解释 Self-Attention",
+            "--max-items",
+            "1",
+        ])
+    };
+    let expected = one();
+    assert_eq!(expected["items"][0]["memory_id"], math["memory_id"]);
+    assert_eq!(expected["truncated"], false);
+    configure(
+        &lab,
+        json!([foreign, old, style, math]),
+        json!([]),
+        json!([]),
+    );
+    assert_eq!(one(), expected);
+}
