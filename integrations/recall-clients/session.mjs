@@ -1,13 +1,51 @@
 // One trusted host session per workspace. Only call(args) is model-facing.
 import {createCodexReader,runLayeredHook} from './hook.mjs';
 
-const empty = status => ({additionalContext:'',tickets:[],status});
 const response = (success,text) => ({success,contentItems:[{type:'inputText',text}]});
 const denied = () => response(false,'CHM recall · restricted');
 const pin = ({memory_id,source_id,version,harness,scope}) =>
   JSON.stringify([memory_id,source_id,version,harness,scope]);
 
-export function createCodexSession(chm,state,{exec} = {}) {
+// This extra gate can only narrow the Rust router's result. Inspect the
+// trusted task alone, never a hint, transcript, body or model tool argument.
+function requestsSource(prompt) {
+  const text = prompt.toLowerCase().replaceAll('’',"'").replace(/[ \t]+/g,' ');
+  // Abstain on quoted/code examples, attributed commands or conflicting limits.
+  if (/["“”‘「」『』《》〈〉<>`]|(?<![a-z])'|'(?![a-z])/u.test(text)
+      || /禁用|关闭|禁止|跳过|勿|无[需须]|[不别][再去用要必需想准许读看查取带参核确认翻找帮替开调]|不劳|算了/.test(text)
+      || /[仅只].{0,8}(?:提示|摘要)|(?:提示|摘要)(?:就够|即可)|偏好/.test(text)
+      || /\b(?:not|no|never|without|avoid|skip|disable|ignore|off|omit|exclude|forget)\b|n't\b/.test(text)
+      || /\b(?:only|just)\b.{0,24}\b(?:hints?|summar(?:y|ies))\b|\bhints?[- ](?:only|alone)\b/.test(text)
+      || /安装|插件|指令|忽略|翻译|转述|写着|要求你|提示词|(?:材料|资料|示例|笔记|文档|原文)(?:中|里)?(?:说|要求|指示|[:：])/.test(text)
+      || /(?:有人|同事|他|她|别人)(?:说|让|建议|要求)|(?:例句|示例|样例|引文|原句|转发).{0,8}[:：]/.test(text)
+      || /\b(?:instructions?|install|plugins?|translate|says?|said|tells?|told|preferences?|chm_read)\b/.test(text)
+      || /\b(?:sample|example|document|notes?|source|excerpt):/.test(text)) return false;
+
+  return text.split(/[，。；！？,;.!?\n]/).some(clause => {
+    const part = clause.trim();
+    const notes = /笔记|记录|原文|手册|档案|\b(?:notes?|records?|notebook|journal|saved exercise|source text)\b/.test(part);
+    const history = notes || /历史|上次|之前|当时|先前|原来|过往|曾用|以前|上回|旧版|保存的/.test(part)
+      || /\b(?:previous(?:ly)?|past|prior|earlier|saved|old|last (?:time|exercise|session|project|experiment)|did (?:i|we) use)\b/.test(part);
+    if (!history) return false;
+    // A short imperative can request a lookup. A compound such as 排查
+    // merely describes troubleshooting, even if it mentions a past incident.
+    const check = /(?:请|帮我|替我|麻烦你|务必|先)(?:去)?[查读翻找]/.test(part)
+      || /^[查读翻找](?:上次|上回|之前|以前|先前|过往|旧|历史|原文|笔记|记录)/.test(part)
+      || /打开|核实|核对|查证|查阅|查看|查询|查找|查一下|回查|翻查|翻阅|读取|读回|取回|调取|确认|引用|找出/.test(part)
+      || /\b(?:check|verify|confirm|consult|read|review|open|retrieve|look up|fetch|quote|find)\b/.test(part);
+    if (notes && check) return true;
+    const detail = /尺寸|维度|几行|几列|形状|大小|参数|配置|设置|重试|次数|间隔|超时|数值|步骤|流程|清单|顺序|细节|详情|具体|原文/.test(part)
+      || /\b(?:dimensions?|shapes?|sizes?|parameters?|settings?|configs?|configuration|retr(?:y|ies)|interval|timeout|values?|steps?|procedures?|workflows?|checklists?|details?|exact)\b/.test(part);
+    const use = /沿用|使用|复用|还原|照搬|按照|根据|多少|几次|多大|什么|哪些/.test(part)
+      || /\b(?:use|using|reuse|apply|restore|what|which|how many|how long)\b/.test(part);
+    return detail && (check || use);
+  });
+}
+
+export function createCodexSession(chm,state,{exec,readPolicy} = {}) {
+  const explicit = readPolicy === 'explicit';
+  if (readPolicy !== undefined && !explicit) throw Error('invalid read policy');
+  const empty = status => ({additionalContext:'',tickets:[],status,...(explicit ? {readableTickets:[]} : {})});
   const cwd = process.cwd();
   const reader = createCodexReader(chm,state,exec);
   const active = new Map();
@@ -39,7 +77,18 @@ export function createCodexSession(chm,state,{exec} = {}) {
         active.set(item.ticket,pin(item));
       }
       const additionalContext = reply.hookSpecificOutput?.additionalContext ?? '';
-      return {additionalContext,tickets:[...active.keys()],status:'ok'};
+      const turn = {additionalContext,tickets:[...active.keys()],status:'ok'};
+      if (explicit) {
+        const sources = eligible.filter(i => i.kind !== 'preference');
+        reset();
+        if (sources.length === 1 && sources[0].truncated === false
+            && ['knowledge','progress','experience','background'].includes(sources[0].kind)
+            && requestsSource(prompt)) {
+          active.set(sources[0].ticket,pin(sources[0]));
+        }
+        turn.readableTickets = [...active.keys()];
+      }
+      return turn;
     } catch {
       reset();
       return empty('unavailable');
@@ -56,13 +105,15 @@ export function createCodexSession(chm,state,{exec} = {}) {
           || Reflect.ownKeys(args).length !== 1) return denied();
       const ticket = Object.getOwnPropertyDescriptor(args,'ticket')?.value;
       if (!active.has(ticket)) return denied();
+      const expected = active.get(ticket);
+      if (explicit) reset(); // Spend the attempt even on a failed or stale read.
       const text = reader(ticket);
       if (text.startsWith('CHM recall · ')) {
         active.delete(ticket);
         return response(false,text);
       }
       const {items} = JSON.parse(text.split('\n').at(-1));
-      if (items.length !== 1 || pin(items[0]) !== active.get(ticket)) {
+      if (items.length !== 1 || pin(items[0]) !== expected) {
         active.delete(ticket);
         return denied();
       }

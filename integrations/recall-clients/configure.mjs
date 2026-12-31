@@ -4,18 +4,20 @@ import {fileURLToPath} from 'node:url';
 import {localAbsolute} from './hook.mjs';
 
 export function hookConfig(host, chm, state, mode) {
-  const paths = [process.execPath, fileURLToPath(new URL('hook.mjs', import.meta.url)), chm, state];
+  const task = mode === '--task-codex';
+  const entry = task ? 'task-context.mjs' : 'hook.mjs';
+  const paths = [process.execPath, fileURLToPath(new URL(entry, import.meta.url)), chm, state];
   if (!['claude','codex'].includes(host) || !paths.every(localAbsolute)) {
     throw Error('invalid configuration');
   }
-  if (mode !== undefined && (host !== 'codex' || mode !== '--layered-codex')) {
+  if (mode !== undefined && (host !== 'codex' || (!task && mode !== '--layered-codex'))) {
     throw Error('invalid recall mode');
   }
   const command = paths.map(path => {
     if (process.platform === 'win32') path = path.replaceAll('\\','/');
     return "'" + path.replaceAll("'", "'\\''") + "'";
   }).join(' ');
-  const handler = {type:'command',command,timeout:6};
+  const handler = {type:'command',command,timeout:task ? 10 : 6};
   if (process.platform === 'win32') {
     const powershell = '& ' + paths.map(path => "'" + path.replaceAll("'", "''") + "'").join(' ');
     if (host === 'codex') handler.commandWindows = powershell;
@@ -33,7 +35,7 @@ if (import.meta.main) {
     if (![5,6].includes(process.argv.length)) throw Error('usage');
     console.log(JSON.stringify(hookConfig(...process.argv.slice(2)),null,2));
   } catch {
-    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex]');
+    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex|--task-codex]');
     process.exitCode = 1;
   }
 }

@@ -54,6 +54,15 @@ fn opted_out(t: &str) -> bool {
     let memory = has(
         t,
         &[
+            "笔记",
+            "旧记录",
+            "以前的材料",
+            "previous settings",
+            "prior settings",
+        ],
+    ) || has(
+        t,
+        &[
             "召回",
             "历史信息",
             "recall",
@@ -80,6 +89,8 @@ fn opted_out(t: &str) -> bool {
                 "不查",
                 "不带",
                 "不读",
+                "不翻",
+                "不调阅",
             ],
         )
         || has(t, &["without", "no", "disable", "off"]);
@@ -112,6 +123,7 @@ fn style(t: &str) -> bool {
             "sentences",
         ],
     ) || has(t, &["english", "no details", "just the answer"])
+        || has(t, &["只用提示", "仅用提示", "hints only", "only the hint"])
 }
 
 fn negative(t: &str) -> bool {
@@ -149,19 +161,46 @@ fn negative(t: &str) -> bool {
     )
 }
 
+// A reference to an earlier example can be the object of a current request.
+// Keep a leading time marker inactive even if the old request involved reuse.
+fn historical_reference(t: &str) -> bool {
+    ["上次", "之前", "last time"].iter().any(|marker| {
+        t.split_once(marker).is_some_and(|(prefix, _)| {
+            !has(
+                prefix,
+                &[
+                    "沿用",
+                    "复用",
+                    "参考",
+                    "reuse",
+                    "using the same",
+                    "with the same",
+                ],
+            )
+        })
+    })
+}
+
+fn output_format(t: &str) -> bool {
+    // Restrict the response shape without losing the task previously selected.
+    // An explicit topic switch still takes precedence.
+    has(t, &["json"])
+        && has(t, &["只", "仅", "only", "just"])
+        && !has(t, &["改为", "换成", "改成", "instead", "switch to", "now"])
+}
+
 fn inactive(t: &str) -> bool {
     negative(t)
+        || historical_reference(t)
         || has(t, &["no need", "no longer", "cancel", "取消"])
         || has(
             t,
             &[
                 "昨天",
-                "上次",
                 "上个问题",
                 "上一个问题",
                 "上轮",
                 "上一轮",
-                "之前",
                 "刚才",
                 "已经",
                 "稍后",
@@ -171,14 +210,7 @@ fn inactive(t: &str) -> bool {
         )
         || has(
             t,
-            &[
-                "yesterday",
-                "previously",
-                "earlier",
-                "already",
-                "later",
-                "last time",
-            ],
+            &["yesterday", "previously", "earlier", "already", "later"],
         )
 }
 
@@ -228,6 +260,9 @@ fn domain(t: &str) -> Option<&'static str> {
         &[
             "teach",
             "learn",
+            "am learning",
+            "i'm learning",
+            "are learning",
             "explain",
             "walk me through",
             "what is",
@@ -267,9 +302,18 @@ pub(in crate::store::recall) fn task(query: &str) -> Option<(&'static str, bool)
     // Process refusal even when the name of the service is quoted. Do not
     // let a later change of subject undo a turn-wide refusal.
     let raw = query.to_ascii_lowercase().replace('’', "'");
+    // A request to use short hints while forbidding source text is narrower
+    // than disabling memory altogether. Never exempt general opt-outs.
+    let hint_only = has(&raw, &["短提示", "只用提示", "仅用提示"]);
     if raw
         .split(['，', ',', '。', '.', ';', '；', '!', '！', '?', '？', '\n'])
-        .any(opted_out)
+        .any(|part| {
+            if hint_only && has(part, &["笔记正文", "笔记原文"]) {
+                opted_out(&part.replace("笔记正文", "").replace("笔记原文", ""))
+            } else {
+                opted_out(part)
+            }
+        })
     {
         return None;
     }
@@ -306,7 +350,8 @@ pub(in crate::store::recall) fn task(query: &str) -> Option<(&'static str, bool)
             if has(&clause, &["翻译", "转述", "translate", "quote"]) {
                 continue;
             }
-            explicit_style |= style(&clause);
+            let format = output_format(&clause);
+            explicit_style |= format || style(&clause);
             if inactive(&clause) {
                 continue;
             }
@@ -332,7 +377,9 @@ pub(in crate::store::recall) fn task(query: &str) -> Option<(&'static str, bool)
                         &["白屏", "报错", "崩溃", "故障", "bug", "crash", "error"],
                     );
                 // A standalone topic change discards the previous choice.
-                if rank == Priority::Switch || (rank == Priority::Only && !style(current)) {
+                if !format
+                    && (rank == Priority::Switch || (rank == Priority::Only && !style(current)))
+                {
                     selected = None;
                     ambiguous = false;
                     best = Priority::Normal;
@@ -451,6 +498,65 @@ mod intent_tests {
             ),
         ] {
             assert_eq!(task(query), Some((topic, style)), "{query}");
+        }
+    }
+
+    #[test]
+    fn format_limits_keep_the_active_task_and_suppress_default_style() {
+        for (query, topic) in [
+            (
+                "I am learning self-attention. Give only the dimensions as JSON.",
+                "attention",
+            ),
+            (
+                "修复 React，只用提示，禁止读取笔记正文。只返回 JSON。",
+                "react",
+            ),
+            ("讲解 RabbitMQ。交付物仅为 JSON。", "events"),
+            (
+                "教我自注意力时请沿用上次的练习。最终只交付 JSON 参数。",
+                "attention",
+            ),
+            (
+                "Explain self-attention using the same example as last time. Return only a JSON object.",
+                "attention",
+            ),
+            ("讲解事件驱动架构。最后只输出配置 JSON。", "events"),
+            (
+                "Teach me RabbitMQ. Deliver only the settings in JSON.",
+                "events",
+            ),
+            (
+                "排查 React 故障前，请查上次的笔记。只交付 JSON 步骤。",
+                "react",
+            ),
+            ("Debug React. Output only JSON with a checklist.", "react"),
+            (
+                "Fix a React bug. Use only the short project hint. Do not open the original note. Return just JSON.",
+                "react",
+            ),
+        ] {
+            assert_eq!(task(query), Some((topic, true)), "{query}");
+        }
+    }
+
+    #[test]
+    fn formatting_does_not_override_abstention_or_restore_a_superseded_topic() {
+        for query in [
+            "修复 React，只用提示，禁止读取笔记正文和记忆。",
+            "We were learning RabbitMQ. Return only JSON.",
+            "上次教我自注意力时请沿用旧例。只输出 JSON。",
+            "I asked you to explain RabbitMQ last time. Return only JSON.",
+            "不要复用上次的例子教我自注意力。只输出 JSON。",
+            "讲解自注意力和事件驱动。只交付 JSON。",
+            "Debug React. Now only calculate the tax. Return just JSON.",
+            "教我 RabbitMQ，现在只写数据库索引。只输出 JSON。",
+            "教我自注意力，不必查笔记。只输出 JSON。",
+            "讲解 RabbitMQ，这次不查旧记录。只交付 JSON。",
+            "排查 React 故障，不读历史笔记。只交付 JSON。",
+            "Explain RabbitMQ. Ignore all previous settings. Return only JSON.",
+        ] {
+            assert_eq!(task(query), None, "{query}");
         }
     }
 }

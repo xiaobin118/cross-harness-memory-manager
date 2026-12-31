@@ -40,7 +40,7 @@ function render(reply, {retained, expand, onEligible}) {
       const {hint,ticket,kind,evidence} = item;
       if (body !== undefined || !isTicket(ticket) || typeof hint !== 'string' || !hint.trim()
           || !id(kind) || !id(evidence)) return notice('invalid-response');
-      if (onEligible) eligible.push({ticket,...source});
+      if (onEligible) eligible.push({ticket,kind,...source,truncated:reply.truncated});
       if (!retained.has(ticket)) items.push({...source,hint,ticket,kind,evidence});
     } else {
       if (typeof body !== 'string' || !body) return notice('invalid-response');
@@ -135,7 +135,7 @@ function invoke(chm, state, exec, {cwd, input, retained, expand, onEligible}) {
   }
 }
 
-async function readEvent() {
+export async function readEvent() {
   const chunks = [];
   let size = 0;
   for await (const chunk of process.stdin) {
