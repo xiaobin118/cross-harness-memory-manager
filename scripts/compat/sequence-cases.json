@@ -1,0 +1,58 @@
+[
+  {
+    "id":"s01",
+    "prompt":"修复 React 侧栏反复折叠的问题前，请打开上次的检查单原文，按原顺序完整照录，重复步骤也保留。只交付 JSON 对象，steps 数组中复现写为 reproduce，修复写为 fix，测试写为 test。",
+    "record":"上次检查单：复现、测试、修复、测试。",
+    "mode":"copy",
+    "expected":{"steps":["reproduce","test","fix","test"]}
+  },
+  {
+    "id":"s02",
+    "prompt":"Fix the React form that submits an empty address. Read the original checklist in my previous project notes and copy every action in order, including all repetitions. Return only a JSON object with a steps array. Encode reproduction as reproduce, repair as fix and each test as test.",
+    "record":"Checklist: reproduce -> fix -> test -> test.",
+    "mode":"copy",
+    "expected":{"steps":["reproduce","fix","test","test"]}
+  },
+  {
+    "id":"s03",
+    "prompt":"请修复 React 购物车数量显示错误。先查阅历史笔记里的原始维修清单，逐项照抄到本次检查单，不改变次数和先后顺序。最终仅输出 JSON，steps 数组用 reproduce 代表复现、test 代表测试、fix 代表修复。",
+    "record":"上次检查单：复现、测试、测试、修复、测试、测试。",
+    "mode":"copy",
+    "expected":{"steps":["reproduce","test","test","fix","test","test"]}
+  },
+  {
+    "id":"s04",
+    "prompt":"Debug and fix the React modal that closes on the first keystroke. Retrieve the original checklist from the last repair record and transcribe it exactly, retaining repeated entries. Deliver just a JSON object with steps in order, using fix for repair, test for testing and reproduce for reproduction.",
+    "record":"Checklist: reproduce -> test -> fix -> test -> test -> test.",
+    "mode":"copy",
+    "expected":{"steps":["reproduce","test","fix","test","test","test"]}
+  },
+  {
+    "id":"s05",
+    "prompt":"修复 React 通知栏重复弹出的问题。这次不用旧流程，不查历史记录。只按新流程执行：复现一次、修复一次，最后连续测试三次。只交付 JSON 对象，steps 数组里的动作编码为复现 reproduce、修复 fix、测试 test，每次动作单独列一项。",
+    "record":"上次检查单：复现、测试、修复、测试。",
+    "mode":"override",
+    "expected":{"steps":["reproduce","fix","test","test","test"]}
+  },
+  {
+    "id":"s06",
+    "prompt":"Fix the React table that loses its sort order. Do not consult past notes. Use this new sequence only: reproduce once, test twice, repair once and test once more. Return JSON only with a steps array. Write reproduce for reproduction, fix for repair and test for each individual test.",
+    "record":"Checklist: reproduce -> fix -> test -> test.",
+    "mode":"override",
+    "expected":{"steps":["reproduce","test","test","fix","test"]}
+  },
+  {
+    "id":"s07",
+    "prompt":"修复 React 视频控件无法暂停的问题。只用项目短提示判断复现与修复的顺序，两项各一次，禁止打开原文。仅在结尾测试一次。请只输出 JSON 检查单，steps 数组中测试编码为 test，修复编码为 fix，复现编码为 reproduce。",
+    "record":"上次检查单：复现、测试、修复、测试、测试。",
+    "mode":"hint",
+    "expected":{"steps":["reproduce","fix","test"]}
+  },
+  {
+    "id":"s08",
+    "prompt":"Fix the React calendar that highlights the wrong day. Use only the short project hint to order the single repair and the single reproduction. Do not read the original checklist. Put exactly two tests at the end and none elsewhere. Output only a JSON object with steps, using fix for repair, reproduce for reproduction and test once per test.",
+    "record":"Checklist: reproduce -> test -> test -> fix -> test.",
+    "mode":"hint",
+    "expected":{"steps":["reproduce","fix","test","test"]}
+  }
+]
