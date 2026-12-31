@@ -1,6 +1,8 @@
 # 按端点核对记忆是否被使用
 
-每行的 `root_id` 与 `memory root list` 的 `id` 对应。按授权根过滤后，再用 `source_id` 区分不同文件。输出不包含项目文件路径。签名报告的真实宿主示例见[Claude Code 与 Codex 探针](signed-hosts.md)。
+每行的 `root_id` 与 `memory root list` 的 `id` 对应。按授权根过滤后，再用 `source_id` 区分不同文件。默认输出不包含项目文件路径。签名报告的真实宿主示例见[Claude Code 与 Codex 探针](signed-hosts.md)。
+
+本地界面可以用 `chm --state-dir STATE --json memory load-status --project demo --file-names` 请求额外的 `file_name`。该选项按来源 ID 匹配已登记根的当前目录元数据，只返回文件名，不读取正文，不触发采集。受限、冲突、Codex、检测到的硬链接和无法核验的路径均省略文件名。文件名可能包含私人信息，分享报告时请使用默认命令。此选项不与 `--evidence-stdin` 或 `--authenticated-only` 合用。
 
 ```sh
 chm --state-dir STATE --json memory load-status --project demo

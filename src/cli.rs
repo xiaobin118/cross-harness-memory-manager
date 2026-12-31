@@ -111,6 +111,9 @@ enum Memory {
     LoadStatus {
         #[arg(long)]
         project: String,
+        /// Include base filenames for ordinary, unblocked bindings in the local library.
+        #[arg(long, conflicts_with_all = ["authenticated_only", "evidence_stdin"])]
+        file_names: bool,
         /// Read one bounded JSON report from stdin. Never store it.
         #[arg(long, conflicts_with = "key_stdin")]
         evidence_stdin: bool,
@@ -679,7 +682,11 @@ impl Cli {
                     project,
                     evidence_stdin,
                     authenticated_only,
+                    file_names,
                 } => {
+                    if *file_names {
+                        return self.print_result("items", store.library_status(project)?);
+                    }
                     if *authenticated_only {
                         return self.print_result("items", store.authenticated_status(project)?);
                     }

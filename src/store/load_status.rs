@@ -65,6 +65,8 @@ fn read_input<T: DeserializeOwned>(input: impl Read) -> Result<T> {
 
 #[derive(Serialize)]
 pub struct LoadStatus {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
     pub root_id: String,
     pub memory_id: String,
     pub source_id: String,
@@ -128,6 +130,50 @@ impl<K> Store<'_, K> {
 
     pub fn authenticated_status(&self, project: &str) -> Result<Vec<LoadStatus>> {
         self.filtered_status(project, None, true)
+    }
+
+    /// Imported file names are deliberately absent from the event log.
+    /// Match directory metadata to eligible bindings without opening bodies.
+    pub fn library_status(&self, project: &str) -> Result<Vec<LoadStatus>> {
+        let mut items = self.load_status(project, None)?;
+        let mut by_root = HashMap::new();
+        for item in &mut items {
+            if item.export_blockers.is_empty() && item.harness != Harness::Codex {
+                by_root
+                    .entry(item.root_id.as_str())
+                    .or_insert_with(HashMap::new)
+                    .insert(item.source_id.as_str(), &mut item.file_name);
+            }
+        }
+        let roots = registry::list(diagnose::state(&self.db)?)?;
+        for root in &roots.roots {
+            if root.project() != project || root.harness() == Harness::Codex {
+                continue;
+            }
+            let Some(mut labels) = by_root.remove(root.id()) else {
+                continue;
+            };
+            // Unavailable roots, linked files and missing names get ID-only labels.
+            let Ok(inventory) = crate::adapter::discover_for_capture(root) else {
+                continue;
+            };
+            let linked: HashSet<_> = inventory.linked.iter().map(|id| id.as_str()).collect();
+            for file in inventory.items {
+                let id = file.source_id().as_str();
+                if linked.contains(id) {
+                    continue;
+                }
+                if let Some(slot) = labels.remove(id) {
+                    *slot = file
+                        .path()
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .filter(|name| !name.chars().any(char::is_control))
+                        .map(str::to_owned);
+                }
+            }
+        }
+        Ok(items)
     }
 
     fn filtered_status(
@@ -266,6 +312,7 @@ impl<K> Store<'_, K> {
                 };
                 positions.insert(source_id.clone(), items.len());
                 items.push(LoadStatus {
+                    file_name: None,
                     lineage: checks.outputs.get(&memory_id).cloned(),
                     root_id,
                     memory_id,

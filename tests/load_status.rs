@@ -9,6 +9,44 @@ use std::{
 const STATUS: &[&str] = &["load-status", "--project", "demo"];
 
 #[test]
+fn desktop_labels_are_opt_in_and_never_name_restricted_files() {
+    let f = Fixture::new();
+    f.register("dsh");
+    f.register("codex");
+    f.replace("dsh/发布说明.md", b"ordinary label fixture");
+    f.replace("codex/MEMORY.md", b"private-marker");
+    let mut scan = Command::new(env!("CARGO_BIN_EXE_chm"))
+        .current_dir(f.dir())
+        .args([
+            "--state-dir",
+            "state",
+            "--json",
+            "--key-stdin",
+            "memory",
+            "scan",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    scan.stdin.take().unwrap().write_all(&[17; 32]).unwrap();
+    assert!(scan.wait().unwrap().success());
+    let plain = f.run(STATUS);
+    assert!(!plain.to_string().contains("发布说明"));
+    let view = f.run(&["load-status", "--project", "demo", "--file-names"]);
+    let rows = view["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let labels: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row["file_name"].as_str())
+        .collect();
+    assert_eq!(labels, ["发布说明.md"]);
+    for marker in ["ordinary label fixture", "private-marker", "MEMORY.md"] {
+        assert!(!view.to_string().contains(marker));
+    }
+}
+
+#[test]
 fn bounded_evidence_and_key_stdin_are_separate() {
     use chm::store::LoadEvidence;
     let mut padded = br#"{"schema_version":1,"observations":[]}"#.to_vec();
