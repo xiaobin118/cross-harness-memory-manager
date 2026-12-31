@@ -155,6 +155,53 @@ fn global_is_opt_in_per_revision_not_per_directory_or_name() {
     assert_eq!(lab.recall("other", "orchard"), stale);
 }
 #[test]
+fn stale_global_text_cannot_change_the_order_or_budget_of_approved_hits() {
+    let lab = Lab::new();
+    lab.put("topics/a.md", "orchard");
+    lab.put("topics/b.md", "turquoise");
+    lab.put("prefs/style.md", "original");
+    lab.run(&["scan"]);
+    let id =
+        lab.run(&["search", "original", "--project", "prefs"])["memories"][0]["memory_id"].clone();
+    lab.config(json!([{"project":"prefs","memory_id":id,"version":1}]));
+    let cwd = lab.dir.join("work");
+    let ranked = |unapproved: &str| {
+        lab.put("prefs/style.md", unapproved);
+        lab.run(&["scan", "--project", "prefs"]);
+        let query = "orchard turquoise";
+        let full = lab.recall("work", query);
+        assert_eq!(full["warnings"], json!(["stale-version"]));
+        assert_eq!(full["items"].as_array().unwrap().len(), 2);
+        let first = lab.run(&[
+            "recall",
+            "--cwd",
+            cwd.to_str().unwrap(),
+            "--query",
+            query,
+            "--max-items",
+            "1",
+        ]);
+        assert_eq!(first["items"], json!([full["items"][0]]));
+        assert_eq!(first["truncated"], true);
+        (full, first)
+    };
+    assert_eq!(ranked("orchard"), ranked("turquoise"));
+}
+
+#[test]
+fn recall_prefers_more_matches_for_both_phrases_and_task_terms() {
+    let lab = Lab::new();
+    lab.put("topics/a.md", "orchard path other words");
+    lab.put("topics/b.md", "orchard path orchard path");
+    lab.run(&["scan"]);
+    for query in ["orchard path", "orchard turquoise"] {
+        let view = lab.recall("work", query);
+        assert_eq!(view["items"][0]["body"], "orchard path orchard path");
+        assert_eq!(view["items"][1]["body"], "orchard path other words");
+    }
+}
+
+#[test]
 fn nested_route_overrides_the_parent_and_item_limit_never_splits_a_result() {
     let lab = Lab::new();
     lab.put("topics/a.md", "orchard private");

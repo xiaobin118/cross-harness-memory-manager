@@ -1,6 +1,6 @@
 //! A trusted per-state routing table. Neither a repository nor a model may
 //! supply a project or broaden an approved global revision at query time.
-use super::{ContextItem, ContextPolicy, Store};
+use super::{ContextItem, ContextPolicy, Store, query::SearchMode};
 use crate::{
     Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
     vault::Vault,
@@ -215,18 +215,18 @@ fn collect(
             .iter()
             .map(|g| (g.memory_id.as_str(), g.version))
             .collect();
-        let search = |terms| {
+        let search = |mode| {
             store.search_locked(
                 owner,
                 query,
                 global.then_some(pins.as_slice()),
                 max_items as i64 + 1,
-                terms,
+                mode,
             )
         };
-        let mut hits = search(false)?;
+        let mut hits = search(SearchMode::RecallPhrase)?;
         if hits.is_empty() {
-            hits = search(true)?;
+            hits = search(SearchMode::RecallTerms)?;
         }
         for hit in hits {
             if global

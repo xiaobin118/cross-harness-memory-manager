@@ -3,6 +3,12 @@ use crate::{Error, Result, model::project_scope};
 use rusqlite::{Row, params};
 use serde::Serialize;
 
+pub(super) enum SearchMode {
+    Interactive,
+    RecallPhrase,
+    RecallTerms,
+}
+
 /// Metadata only. A locked vault need not be opened to display this view.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct MemorySummary {
@@ -55,7 +61,7 @@ impl<K> Store<'_, K> {
         } else {
             None
         };
-        self.search_locked(project, query, None, -1, false)
+        self.search_locked(project, query, None, -1, SearchMode::Interactive)
     }
 
     pub(super) fn search_locked(
@@ -64,9 +70,10 @@ impl<K> Store<'_, K> {
         query: &str,
         allowed: Option<&[(&str, u64)]>,
         limit: i64,
-        task_terms: bool,
+        mode: SearchMode,
     ) -> Result<Vec<MemorySummary>> {
         let restricted = diagnose::restricted_sources(&self.db)?;
+        let task_terms = matches!(mode, SearchMode::RecallTerms);
         let phrase = if task_terms {
             let words: Vec<_> = query
                 .split(|c: char| !c.is_alphanumeric())
@@ -109,9 +116,17 @@ impl<K> Store<'_, K> {
             && query
                 .chars()
                 .any(|c| !c.is_alphanumeric() && !c.is_whitespace());
+        // FTS5's default rank uses statistics from every project, even when
+        // the WHERE clause excludes unapproved revisions. For recall, each
+        // highlighted span adds two bytes to this row alone. Normalize by
+        // size with a 256-byte offset so very short notes don't dominate.
+        // Interactive search retains its original FTS5 ranking.
         let mut statement = self.db.prepare(
             "WITH ranked AS MATERIALIZED (
-                SELECT f.memory_id, f.rank AS score FROM memory_fts f
+                SELECT f.memory_id, CASE WHEN ?8 THEN
+                    (octet_length(f.body) - octet_length(highlight(memory_fts, 2, '[', ']')))
+                    / (256.0 + octet_length(f.body))
+                ELSE f.rank END AS score FROM memory_fts f
                 WHERE f.scope = ?1 AND memory_fts MATCH ?2
                   AND (NOT ?4 OR instr(f.body, ?3) > 0)
              ), hits AS (
@@ -140,7 +155,8 @@ impl<K> Store<'_, K> {
                 exact,
                 serde_json::to_string(&restricted)?,
                 allowed.map(serde_json::to_string).transpose()?,
-                limit
+                limit,
+                !matches!(mode, SearchMode::Interactive)
             ],
             read_summary,
         )?;
