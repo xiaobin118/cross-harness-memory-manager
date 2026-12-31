@@ -33,3 +33,21 @@ test('a lucky guess, wrong evidence, extra reads and unfinished replies stay vis
   assert.equal(failed.passed,0);
   assert.equal(failed.tokens,3);
 });
+
+test('swapping a note changes the required answer for exactly the same prompt',async () => {
+  const {contrasts,bothCorrect} = await import('./sequence-swap.mjs');
+  const groups = await contrasts();
+  const report = JSON.parse(await readFile(new URL('../../docs/sequence-swap-windows.json',import.meta.url),'utf8'));
+  for (const [first,second] of groups) {
+    assert.equal(first.prompt,second.prompt);
+    assert.notEqual(first.record,second.record);
+    assert.notDeepEqual(first.expected,second.expected);
+  }
+  assert.deepEqual(bothCorrect(groups,report.rows),report.both_correct);
+  assert.deepEqual(score(groups.flat(),report.rows),report.summary);
+  const constant = groups.flatMap(([a,b]) => [a,b].map(item => {
+    const arm = {actual:a.expected,evidence:item.expected.steps,delivered:'copy',prompt_tokens:1,completion_tokens:1};
+    return {id:item.id,raw:arm,ordered:arm};
+  }));
+  assert.deepEqual(bothCorrect(groups,constant),{raw:0,ordered:0});
+});
