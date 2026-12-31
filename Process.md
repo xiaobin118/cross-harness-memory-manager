@@ -41,7 +41,7 @@ git log -5 --oneline --decorate
 
 ### 分层召回的首个实验
 
-**起点。** 现有 [Rust 召回逻辑](src/store/recall.rs)按工作目录映射项目，执行词面匹配、授权与采集检查。[Claude Code / Codex 钩子](integrations/recall-clients/hook.mjs)和 [DSH 插件](integrations/recall-dsh/index.mjs)交付匹配的完整正文。场景分类、精简候选和按需展开属于下一步实验。下列用例描述目标行为，不能作为已通过的证据。
+**起点。** 现有 [Rust 召回逻辑](src/store/recall.rs)按工作目录映射项目，执行词面匹配、授权与采集检查。[Claude Code / Codex 钩子](integrations/recall-clients/hook.mjs)和 [DSH 插件](integrations/recall-dsh/index.mjs)交付匹配的完整正文。场景分类、精简候选和按需展开属于下一步实验。首版显式 Codex 路径与证据见[分层实验](docs/layered-recall.md)。下列用例保留为回归目标。
 
 1. **准备基线。** 复用 [召回测试](tests/recall.rs)，给临时项目 A 登记 DSH 普通 topic，分别写入「已练习矩阵乘法，学习时喜欢中文详解」「工程任务先修复再简报」和无关论文标记。另在项目 B 放同名文件和独有标记。先让两个宿主使用同一项目 A，单独测试跨项目授权。
 2. **先测现有行为。** 用相同任务和版本记录现有召回候选、实际注入的字节数和无关标记。用下表的预期写测试，找出基线差距。短期先复用已有来源、授权和版本检查，避免把这些合成内容写进全局 `AGENTS.md`。
@@ -77,6 +77,8 @@ git log -5 --oneline --decorate
 cargo +stable test --locked --test recall --test context_cli --test load_status
 node --test integrations/recall-clients/hook.test.mjs integrations/recall-dsh/index.test.mjs scripts/compat/recall-clients.test.mjs
 ```
+
+运行分层实验时，先执行 `cargo +stable build --locked`，再运行 `node scripts/compat/layered-recall.mjs target/debug/chm`。Windows 改用 `target/debug/chm.exe`。可选 `--baseline` 只测对照，`--codex` 在临时目录启动真实 Codex CLI 并检查本地模拟端点收到的请求。
 
 在真实宿主上复验时，分别记录首轮提示、后续取文和最终任务结果。若只交付索引，不能把它计作完整正文已加载。沿用[三宿主验收流程](docs/shared-recall.md)的独立会话与停用对照，旧版完整正文测试继续保留。
 

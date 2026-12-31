@@ -1,0 +1,79 @@
+# 从 DSH 学习记录到 Codex 的分层召回
+
+用户只问「教我 Self-Attention」，无需重述矩阵乘法练习和中文详解偏好。切换到「直接修复 React Bug，简短汇报」时，本轮只追加工程经验。首个实验使用受信配置中人工核对的短提示，默认路径仍返回完整正文。
+
+## 架构评审
+
+- **来源**　沿用 [Adapter](adapter-support.md)、采集日志和 schema v7。DSH 项目 topic（含单独登记的 Mnemon active 目录）和 Claude 专用 shared.md 有普通版本才可能交付。DSH 用户级目录只清点，Codex 来源保持密封。Codex 在本实验是消费者。原生插件继续维护自己的文件。
+- **可见范围**　[recall.rs](../src/store/recall.rs) 解析受信工作目录和全局版本授权，应用来源项目的整理策略。旧路径使用 FTS5，任务关键词会误中同词论文。新路径限于已标注版本，按项目优先、再按共享来源项目和配置顺序选择。提示不能授权，无匹配不退回全文。两条路径共用只读锁、配置复核与完整 JSON 预算。
+- **证据**　[严格上下文](../src/store/context.rs) 对每条候选检查版本、来源、冲突、采集状态和可导出性。列出提示仍需在本机读取快照验证，正文不进入提示。展开再次执行同样检查。票据绑定规范化工作目录、当前项目、标注、来源和全部绑定位置。它是确定性的查询标识，不是访问凭据。删除标注、撤销共享、休眠或改版后不能借旧票据展开。恢复完全相同的配置与绑定可得到相同票据。未扫描的外部修改不在核验范围内。
+- **交付**　复用 UserPromptSubmit、原有 Node 客户端和宿主 Skill 选择机制。常驻指令和个人资料都不写入团队仓库。提示和展开的材料均作为不可信 JSON，不能驱动安装、回写、授予权限或记为签名工具读回。模型可能误用文本，权限仍由程序控制。
+
+## 复现
+
+在仓库根目录用 Node 24 和 Rust stable 运行。Windows 将二进制路径换为 target/debug/chm.exe。
+
+~~~sh
+cargo +stable build --locked
+cargo +stable test --locked --test recall
+node --test integrations/recall-clients/hook.test.mjs scripts/compat/recall-clients.test.mjs
+node scripts/compat/layered-recall.mjs target/debug/chm --baseline
+node scripts/compat/layered-recall.mjs target/debug/chm
+~~~
+
+[本机探针](../scripts/compat/layered-recall.mjs) 使用临时目录和两个项目。另加 --codex 可运行六个隔离的新会话，要求本机已装兼容 Codex CLI。只在检查过的合成项目和临时用户目录中信任本次生成的钩子，使用回环模拟端点，关闭宿主记忆、shell 工具与外部提供商。不要把探针的信任选项复制到日常配置。
+
+## 启用和撤回
+
+先核对[共享映射](shared-recall.md)。仅在用户独占的测试状态目录中把下列字段并入 recall.json，保留已有 projects、global 和 curation。下例 ID 需替换为已核对的普通版本。短提示以明文保存在配置里，仅写用户批准共享的内容。若该版本已在 global 中获准，其他所有映射项目也能得到对应提示。
+
+~~~json
+{
+  "codex_cards": [{
+    "project": "demo", "memory_id": "REVIEWED_ID", "version": 1,
+    "kind": "knowledge", "evidence": "practice",
+    "topics": ["attention"], "hint": "已练习矩阵乘法"
+  }]
+}
+~~~
+
+每个 ID 最多一条，可多标签。配置最多 64 条标注，整个文件仍限 64 KiB。hint 限 384 UTF-8 字节且不能包含控制字符。kind 取 background、preference、knowledge、progress 或 experience。evidence 取 user（自述）、practice（实践）或 inferred（推断），preference 只接受 user。证据类型由审核者标注，不自动推断熟练度。纠正提示时直接修订受信标注，原文改版后需重新核对版本及跨项目授权。
+
+当前规则限定教学意图下的 attention（Self-Attention）和 events（事件驱动或 RabbitMQ），以及修复意图下的 react。显式简短、英文等要求抑制历史偏好。规则不能可靠理解否定、复杂复合意图或任意领域，未命中可返回空集。
+
+~~~sh
+chm --state-dir "$state" --json memory recall --cwd "$lab" --layered-codex --query "教我 Self-Attention"
+chm --state-dir "$state" --json memory recall --cwd "$lab" --expand-codex "$ticket"
+node integrations/recall-clients/configure.mjs codex "$chm" "$state" --layered-codex
+~~~
+
+上面用绝对路径和合成问题，ticket 取自同一工作目录的候选。真实任务通过 --query-stdin 输入。生成器仅打印片段，按[安装指南](recall-clients.md)审核后替换旧 Codex 钩子，避免同时发送全文。关闭时移除该钩子；恢复完整召回须明确选择无开关配置。旧 CLI 遇到未知字段会拒绝配置，退回旧二进制前先备份并移除 codex_cards。
+
+可信宿主可导入 [hook.mjs](../integrations/recall-clients/hook.mjs) 的 createCodexReader(chm, state)，在受信、固定的项目工作目录内调用返回的函数。给模型的工具只收 ticket，禁止暴露项目、路径或任意 CLI 参数。普通钩子不会注册工具。不要用 memory context 代替展开。同账号能直接访问状态目录的程序仍需单独隔离。只有宿主能确认提示仍在上下文中时才向 runLayeredHook 的第四参数传入保留票据列表。独立钩子不猜测历史，也无法撤回已交付的数据。
+
+## 实测与决策
+
+[Windows 原始记录](layered-recall-windows.json) 使用同一批 v1 合成数据。关闭时三轮均为 0 字节，漏掉三条目标。下表为 CHM 新增的 UTF-8 字节，延迟为单次 debug 构建测量，包含启动 CLI 的时间。
+
+| 任务 | 原完整正文 | 分层首轮 | 分层展开输入及输出 | 分层合计 | 完整 / 分层耗时 |
+| --- | --- | --- | --- | --- | --- |
+| 教学 | 382，仅论文 | 725，矩阵和偏好 | 45 + 1117 | 1887 | 107.28 / 215.40 ms |
+| 修复 | 405，工程经验 | 457，工程提示 | 0 | 457 | 99.91 / 96.10 ms |
+| 计算 | 0 | 0 | 0 | 0 | 74.32 / 68.37 ms |
+
+两种开启模式各调用钩子三次，分层另手动调用一次读取函数。常驻新增和 Skill 加载均为零。未计协议封装、工具定义或模型 Token。全文组漏两条，误中一条。分层组在这三个样本中无遗漏、误中或未授权条目。分层合计 2344 字节，高于全文 787 字节。保留显式开关，继续测量长笔记、简短任务和无需展开的场景。
+
+Codex CLI 0.153.4 的六个 Windows 首轮请求验证了开关及实际提示，未出现正文。连续切换、保留票据去重、工具读取由本机客户端探针验证。尚未验证真实多轮会话的工具决策、模型任务成功率或独立 Linux 宿主加载。
+
+## M13–M20 交付顺序
+
+| 阶段 | 已有起点 | 下一项可验收结果 |
+| --- | --- | --- |
+| M13 来源核对 | DSH 合成文件到 Codex 实际请求 | 对照 Mnemon 原生写入、Claude 专用文件和 Codex 密封来源，按宿主版本分别保留采集、请求和工具证据 |
+| M14 可纠正背景 | 版本化标注、领域、证据类型和纠正失效 | 复用整理入口预览每条标注，显式批准、纠正和删除，保留来源链，转发不增加独立证据 |
+| M15 最小常驻 | 零新增常驻，按需使用已有 Skill | 对照关闭、最短指令和宿主原生 Skill，核对首轮实际请求及每次加载增量 |
+| M16 每轮路由 | 三个受限领域、显式要求优先 | 增加否定、混合任务和未知领域留出集，通过后再评估替代规则的检索器 |
+| M17 按需展开 | Codex 提示、受限读取函数、显式保留列表 | 接入宿主可信工具，在同一真实会话测切题、压缩、重复和撤销，只有成功读取才记工具证据 |
+| M18 撤销与循环 | 改版、绑定、密封、撤权回归 | 复用投影收据和派生来源，验证 A→B→A 不自我强化，撤权后所有路径均不再披露 |
+| M19 分类型复核 | 继承来源项目休眠与固定策略 | 以合成时钟比较稳定偏好、短期进度和实践经验，验证复核、恢复不会升级共享授权 |
+| M20 收益评测 | 三组字节、延迟和命中记录 | 复用 [M12 配对方法](utility-benchmark.md)，固定模型和任务盲评，报告任务成功、误用、完整成本与尾延迟。越权即停止推广 |
