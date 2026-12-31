@@ -1,10 +1,12 @@
 //! A trusted per-state routing table. Neither a repository nor a model may
 //! supply a project or broaden an approved global revision at query time.
+mod layered;
 use super::{ContextItem, ContextPolicy, Store, load_status::Policy, query::SearchMode};
 use crate::{
     Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
     vault::Vault,
 };
+use layered::Card;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,6 +24,8 @@ pub(super) struct Routes {
     projects: Vec<Mapping>,
     #[serde(default)]
     global: Vec<Grant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    codex_cards: Vec<Card>,
     #[serde(default)]
     pub(super) curation: Vec<Policy>,
 }
@@ -51,6 +55,7 @@ impl Routes {
                 schema_version: SCHEMA_VERSION,
                 projects: vec![],
                 global: vec![],
+                codex_cards: vec![],
                 curation: vec![],
             }
         };
@@ -97,7 +102,8 @@ impl Routes {
         let config: Self = serde_json::from_slice(&buf)?;
         let mut granted = HashSet::new();
         let mut owners = HashSet::new();
-        if config.schema_version != SCHEMA_VERSION
+        if !layered::valid(&config.codex_cards)
+            || config.schema_version != SCHEMA_VERSION
             || config
                 .curation
                 .iter()
@@ -150,10 +156,14 @@ impl Routes {
 }
 
 #[derive(Serialize)]
-struct Item {
-    scope: &'static str,
-    #[serde(flatten)]
-    item: ContextItem,
+#[serde(untagged)]
+enum Item {
+    Hint(layered::Hint),
+    Full {
+        scope: &'static str,
+        #[serde(flatten)]
+        item: ContextItem,
+    },
 }
 
 #[derive(Serialize)]
@@ -196,10 +206,17 @@ impl Report {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum RecallRequest<'a> {
+    Full(&'a str),
+    LayeredCodex(&'a str),
+    ExpandCodex(&'a str),
+}
+
 fn collect(
     state: &Path,
     cwd: &Path,
-    query: &str,
+    request: RecallRequest<'_>,
     max_items: usize,
     max_bytes: usize,
 ) -> Result<Report> {
@@ -253,7 +270,7 @@ fn collect(
         )?;
         if version == Some(grant.version) {
             shared.entry(&grant.project).or_default().push(grant);
-        } else {
+        } else if matches!(request, RecallRequest::Full(_)) {
             report.warnings.insert("stale-version");
         }
     }
@@ -287,10 +304,32 @@ fn collect(
                 .map(|g| (g.memory_id.as_str(), g.version, 0))
                 .collect(),
         };
+        let RecallRequest::Full(query) = request else {
+            let approved = (global || curated.is_some()).then_some(pins.as_slice());
+            layered::route(
+                &store,
+                &mut report,
+                layered::Route {
+                    cards: &config.codex_cards,
+                    project,
+                    owner,
+                    cwd,
+                    approved,
+                    request,
+                    max_items,
+                },
+            )?;
+            if report.truncated
+                || (matches!(request, RecallRequest::ExpandCodex(_)) && !report.items.is_empty())
+            {
+                break;
+            }
+            continue;
+        };
         let search = |mode| {
             store.search_locked(
                 owner,
-                query,
+                query.trim(),
                 (global || curated.is_some()).then_some(pins.as_slice()),
                 max_items as i64 + 1,
                 mode,
@@ -324,7 +363,7 @@ fn collect(
                     report.truncated = true;
                     break;
                 }
-                report.items.push(Item {
+                report.items.push(Item::Full {
                     scope: if global { "global" } else { "project" },
                     item,
                 });
@@ -359,6 +398,21 @@ pub fn recall(
     max_items: usize,
     max_bytes: usize,
 ) -> Result<Vec<u8>> {
+    recall_request(state, cwd, RecallRequest::Full(query), max_items, max_bytes)
+}
+
+pub fn recall_request(
+    state: &Path,
+    cwd: &Path,
+    request: RecallRequest<'_>,
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    let query = match request {
+        RecallRequest::Full(q) | RecallRequest::LayeredCodex(q) | RecallRequest::ExpandCodex(q) => {
+            q
+        }
+    };
     if query.len() > 16384
         || query.contains('\0')
         || query.trim().is_empty()
@@ -367,7 +421,7 @@ pub fn recall(
     {
         return Err(Error::InvalidInput);
     }
-    let report = match collect(state, cwd, query.trim(), max_items, max_bytes) {
+    let report = match collect(state, cwd, request, max_items, max_bytes) {
         Ok(report) => report,
         Err(Error::Json(_) | Error::InvalidInput | Error::UnsafePath) => {
             Report::empty("invalid-config")

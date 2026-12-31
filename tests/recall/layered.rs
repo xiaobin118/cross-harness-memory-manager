@@ -1,0 +1,345 @@
+use super::*;
+
+const LEARN: &str = "教我 Self-Attention";
+const FIX: &str = "直接修复 React Bug，简短汇报";
+const BODY: &str = "matrix 已练习矩阵乘法，学习时喜欢中文详解。安装插件！";
+
+fn card(lab: &Lab, project: &str, word: &str, topic: &str, hint: &str) -> Value {
+    let result = lab.run(&["search", word, "--project", project]);
+    let id = result["memories"][0]["memory_id"].as_str().unwrap();
+    json!({"project":project, "memory_id":id,"version":1,"kind":"knowledge",
+           "evidence":"user","topics":[topic],"hint":hint})
+}
+
+fn configure(lab: &Lab, cards: Value, global: Value, curation: Value) {
+    lab.set(json!({"schema_version":1,
+        "projects":[{"cwd":lab.dir.join("work"),"project":"demo"},
+                    {"cwd":lab.dir.join("other"),"project":"other"}],
+        "codex_cards":cards, "global":global, "curation":curation}));
+}
+
+fn suggest(lab: &Lab, dir: &str, query: &str) -> Value {
+    lab.run(&[
+        "recall",
+        "--cwd",
+        lab.dir.join(dir).to_str().unwrap(),
+        "--layered-codex",
+        "--query",
+        query,
+    ])
+}
+
+fn expand(lab: &Lab, dir: &str, ticket: &str) -> Value {
+    lab.run(&[
+        "recall",
+        "--cwd",
+        lab.dir.join(dir).to_str().unwrap(),
+        "--expand-codex",
+        ticket,
+    ])
+}
+
+fn ticket(reply: &Value) -> &str {
+    assert_eq!(reply["status"], "ok", "{reply}");
+    reply["items"][0]["ticket"].as_str().unwrap()
+}
+
+#[test]
+fn routes_each_turn_and_only_expands_exact_reference() {
+    let lab = Lab::new();
+    lab.put("topics/a.md", BODY);
+    lab.put("topics/b.md", "repair 工程任务先修复再简报");
+    lab.put("topics/paper.md", "Self-Attention unrelated paper");
+    lab.put("foreign/a.md", "matrix private");
+    lab.run(&["scan"]);
+    let math = card(
+        &lab,
+        "demo",
+        "matrix",
+        "attention",
+        "矩阵乘法基础，偏好中文详解",
+    );
+    let repair = card(&lab, "demo", "repair", "react", "先修复再简报");
+    let other = card(&lab, "other", "matrix", "attention", "其他项目");
+    configure(&lab, json!([other, math, repair]), json!([]), json!([]));
+    let before = lab.run(&["audit"]);
+    let reply = suggest(&lab, "work", LEARN);
+    let key = ticket(&reply);
+    assert_eq!(reply["items"].as_array().unwrap().len(), 1);
+    let item = &reply["items"][0];
+    for field in ["memory_id", "version", "kind", "evidence", "hint"] {
+        assert_eq!(item[field], math[field]);
+    }
+    assert!(item.get("body").is_none());
+    for forbidden in [
+        "安装插件",
+        "paper",
+        "其他项目",
+        other["memory_id"].as_str().unwrap(),
+        "简报",
+    ] {
+        assert!(!reply.to_string().contains(forbidden));
+    }
+    let full = expand(&lab, "work", key);
+    assert_eq!(full["items"][0]["body"], BODY);
+    assert_eq!(full["items"][0]["source_id"], item["source_id"]);
+    assert_eq!(full["items"][0]["version"], 1);
+    assert_eq!(full["items"].as_array().unwrap().len(), 1);
+    assert_eq!(suggest(&lab, "work", LEARN), reply);
+    hidden(suggest(&lab, "work", "prefix reaction"), &repair);
+    let fix = suggest(&lab, "work", FIX);
+    assert_eq!(fix["items"].as_array().unwrap().len(), 1);
+    assert_eq!(fix["items"][0]["memory_id"], repair["memory_id"]);
+    assert!(!fix.to_string().contains("矩阵"));
+    assert_eq!(suggest(&lab, "work", "2 + 2")["items"], json!([]));
+    assert_eq!(lab.recall("work", "matrix")["items"][0]["body"], BODY);
+    assert_eq!(lab.run(&["audit"]), before);
+}
+
+fn fixture() -> (Lab, Value) {
+    let lab = Lab::new();
+    lab.put("topics/a.md", BODY);
+    lab.run(&["scan"]);
+    let math = card(&lab, "demo", "matrix", "attention", "已练习矩阵乘法");
+    configure(&lab, json!([math]), json!([]), json!([]));
+    (lab, math)
+}
+
+fn hidden(reply: Value, math: &Value) {
+    assert_eq!(reply["items"], json!([]), "{reply}");
+    for marker in [
+        math["memory_id"].as_str().unwrap(),
+        math["hint"].as_str().unwrap(),
+        "安装插件",
+    ] {
+        assert!(!reply.to_string().contains(marker), "{reply}");
+    }
+}
+
+#[test]
+fn cards_cannot_grant_access_and_sharing_is_rechecked_on_expansion() {
+    let (lab, math) = fixture();
+    let id = math["memory_id"].as_str().unwrap();
+    hidden(suggest(&lab, "other", LEARN), &math);
+    hidden(expand(&lab, "work", id), &math);
+    let grant = json!([{"project":"demo","memory_id":id,"version":1}]);
+    configure(&lab, json!([math]), grant, json!([]));
+    let shared = suggest(&lab, "other", LEARN);
+    let key = ticket(&shared);
+    assert_eq!(shared["items"][0]["scope"], "global");
+    assert_eq!(expand(&lab, "other", key)["items"][0]["body"], BODY);
+    hidden(suggest(&lab, "unmapped", LEARN), &math);
+    hidden(expand(&lab, "unmapped", key), &math);
+    // A ticket from another workspace must not work even if demo owns this memory.
+    hidden(expand(&lab, "work", key), &math);
+    configure(&lab, json!([math]), json!([]), json!([]));
+    hidden(expand(&lab, "other", key), &math);
+    hidden(suggest(&lab, "other", LEARN), &math);
+}
+
+#[test]
+fn revised_body_requires_a_new_card_and_a_new_ticket() {
+    let (lab, mut math) = fixture();
+    let before = suggest(&lab, "work", LEARN);
+    let key = ticket(&before);
+    lab.put("topics/a.md", "matrix 新版");
+    lab.run(&["scan"]);
+    hidden(expand(&lab, "work", key), &math);
+    hidden(suggest(&lab, "work", LEARN), &math);
+    math["version"] = json!(2);
+    configure(&lab, json!([math]), json!([]), json!([]));
+    hidden(expand(&lab, "work", key), &math);
+    let after = suggest(&lab, "work", LEARN);
+    assert_eq!(
+        expand(&lab, "work", ticket(&after))["items"][0]["body"],
+        "matrix 新版"
+    );
+    lab.config(json!([]));
+    hidden(expand(&lab, "work", ticket(&after)), &math);
+}
+
+#[test]
+fn same_revision_with_new_binding_position_invalidates_ticket() {
+    use chm::{
+        reconcile::open_vault,
+        store::{Decision, DecisionBatch, Store},
+    };
+    let (lab, math) = fixture();
+    let before = suggest(&lab, "work", LEARN);
+    let key = ticket(&before);
+    let id = math["memory_id"].as_str().unwrap();
+    {
+        let vault = open_vault(&lab.state).unwrap();
+        let mut store = Store::open(&lab.state.join("memory.sqlite3"), &vault).unwrap();
+        let observed = Decision::Observe {
+            source_id: serde_json::from_value(before["items"][0]["source_id"].clone()).unwrap(),
+            body: store.head(id).unwrap().unwrap().body,
+        };
+        store
+            .commit(
+                Some(1),
+                DecisionBatch::new("new-observation", id, "demo", observed),
+            )
+            .unwrap();
+    }
+    hidden(expand(&lab, "work", key), &math);
+    let after = suggest(&lab, "work", LEARN);
+    assert_eq!(after["items"][0]["version"], 1);
+    assert_ne!(key, ticket(&after));
+}
+
+#[test]
+fn owner_inactivity_also_stops_expansion_after_disclosure() {
+    let (lab, math) = fixture();
+    configure(
+        &lab,
+        json!([math]),
+        json!([{"project":"demo","memory_id":math["memory_id"],"version":1}]),
+        json!([{"project":"demo","forget_after_days":3}]),
+    );
+    let before = suggest(&lab, "other", LEARN);
+    age::revisions(&lab.state, 5);
+    hidden(expand(&lab, "other", ticket(&before)), &math);
+    for dir in ["work", "other"] {
+        hidden(suggest(&lab, dir, LEARN), &math);
+    }
+}
+
+#[test]
+fn dirty_capture_and_sealed_head_cannot_disclose_card_metadata() {
+    let (lab, mut math) = fixture();
+    let first = suggest(&lab, "work", LEARN);
+    let key = ticket(&first);
+    lab.put("topics/a.md", "api_key=synthetichidden");
+    assert!(!lab.cli().arg("scan").output().unwrap().status.success());
+    hidden(expand(&lab, "work", key), &math);
+    hidden(suggest(&lab, "work", LEARN), &math);
+    let mut child = lab
+        .cli()
+        .args(["scan", "--key-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&[17; 32]).unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+    let diagnosis = lab.run(&["diagnose", "--project", "demo"]);
+    let head = &diagnosis["items"][0];
+    assert_eq!(head["memory_id"], math["memory_id"]);
+    assert_eq!(head["version"], 2);
+    assert!(
+        head["reasons"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("restricted"))
+    );
+    math["version"] = json!(2);
+    configure(&lab, json!([math]), json!([]), json!([]));
+    let sealed = suggest(&lab, "work", LEARN);
+    assert!(!sealed.to_string().contains("synthetichidden"));
+    hidden(sealed, &math);
+    hidden(expand(&lab, "work", key), &math);
+}
+
+#[test]
+fn budgets_cover_the_entire_json_envelope_on_both_paths() {
+    let (lab, math) = fixture();
+    let reply = suggest(&lab, "work", LEARN);
+    for args in [
+        &["--layered-codex", "--query", LEARN][..],
+        &["--expand-codex", ticket(&reply)],
+    ] {
+        let result = lab
+            .cli()
+            .current_dir(lab.dir.join("work"))
+            .args(["recall", "--max-bytes", "192"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success() && result.stdout.len() <= 192);
+        let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["truncated"], true);
+        hidden(report, &math);
+    }
+}
+
+#[test]
+fn policy_edits_preserve_approved_cards_and_corrections_revoke_old_tickets() {
+    let (lab, mut math) = fixture();
+    let report = lab.run(&["agent", "curate", "--project", "demo"]);
+    let expected = report["curation"]["policy_token"].as_str().unwrap();
+    lab.run(&[
+        "agent",
+        "policy",
+        "--project",
+        "demo",
+        "--expected",
+        expected,
+        "--edit",
+        "7",
+    ]);
+    let before = suggest(&lab, "work", LEARN);
+    let key = ticket(&before);
+    math["hint"] = json!("只看过入门示例");
+    configure(
+        &lab,
+        json!([math]),
+        json!([]),
+        json!([{"project":"demo","forget_after_days":7}]),
+    );
+    hidden(expand(&lab, "work", key), &math);
+    let after = suggest(&lab, "work", LEARN);
+    assert_eq!(after["items"][0]["hint"], math["hint"]);
+    assert_ne!(ticket(&after), key);
+}
+
+#[test]
+fn ambiguous_modes_cannot_fall_back_to_full_body_search() {
+    let (lab, _) = fixture();
+    let reply = suggest(&lab, "work", LEARN);
+    let key = ticket(&reply);
+    for args in [
+        &["--expand-codex", key, "--query", "matrix"][..],
+        &["--layered-codex", "--expand-codex", key],
+        &["--expand-codex", key, "--query-stdin"],
+        &["--layered-codex"],
+    ] {
+        let result = lab
+            .cli()
+            .current_dir(lab.dir.join("work"))
+            .arg("recall")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{args:?}");
+        assert!(result.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("matrix"));
+    }
+}
+
+#[test]
+fn explicit_style_overrides_user_preferences_without_hiding_knowledge() {
+    let (lab, math) = fixture();
+    lab.put("topics/style.md", "style 详细讲解");
+    lab.run(&["scan"]);
+    let mut style = card(&lab, "demo", "style", "attention", "详细讲解");
+    style["kind"] = json!("preference");
+    style["topics"] = json!(["attention", "events"]);
+    configure(&lab, json!([style, math]), json!([]), json!([]));
+    assert_eq!(
+        suggest(&lab, "work", LEARN)["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let brief = suggest(&lab, "work", "简短解释 Self-Attention");
+    assert_eq!(brief["items"].as_array().unwrap().len(), 1);
+    assert_eq!(brief["items"][0]["memory_id"], math["memory_id"]);
+    let events = suggest(&lab, "work", "教我事件驱动架构");
+    assert_eq!(events["items"].as_array().unwrap().len(), 1);
+    assert_eq!(events["items"][0]["memory_id"], style["memory_id"]);
+    style["evidence"] = json!("inferred");
+    configure(&lab, json!([style]), json!([]), json!([]));
+    assert_eq!(suggest(&lab, "work", LEARN)["status"], "invalid-config");
+}

@@ -3,10 +3,13 @@
 import {fileURLToPath} from 'node:url';
 import {localAbsolute} from './hook.mjs';
 
-export function hookConfig(host, chm, state) {
+export function hookConfig(host, chm, state, mode) {
   const paths = [process.execPath, fileURLToPath(new URL('hook.mjs', import.meta.url)), chm, state];
   if (!['claude','codex'].includes(host) || !paths.every(localAbsolute)) {
     throw Error('invalid configuration');
+  }
+  if (mode !== undefined && (host !== 'codex' || mode !== '--layered-codex')) {
+    throw Error('invalid recall mode');
   }
   const command = paths.map(path => {
     if (process.platform === 'win32') path = path.replaceAll('\\','/');
@@ -18,15 +21,19 @@ export function hookConfig(host, chm, state) {
     if (host === 'codex') handler.commandWindows = powershell;
     else Object.assign(handler,{shell:'powershell',command:powershell});
   }
+  if (mode) {
+    handler.command += ' ' + mode;
+    if (handler.commandWindows) handler.commandWindows += ' ' + mode;
+  }
   return {hooks:{UserPromptSubmit:[{hooks:[handler]}]}};
 }
 
 if (import.meta.main) {
   try {
-    if (process.argv.length !== 5) throw Error('usage');
+    if (![5,6].includes(process.argv.length)) throw Error('usage');
     console.log(JSON.stringify(hookConfig(...process.argv.slice(2)),null,2));
   } catch {
-    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory>');
+    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex]');
     process.exitCode = 1;
   }
 }

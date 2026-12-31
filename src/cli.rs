@@ -61,7 +61,7 @@ enum Memory {
         cwd: PathBuf,
         #[arg(
             long,
-            required_unless_present = "query_stdin",
+            required_unless_present_any = ["query_stdin","expand_codex"],
             conflicts_with = "query_stdin",
             allow_hyphen_values = true
         )]
@@ -69,6 +69,12 @@ enum Memory {
         /// Read up to 16 KiB of UTF-8 task text without exposing it in argv.
         #[arg(long, conflicts_with = "key_stdin")]
         query_stdin: bool,
+        /// Opt into task-specific, versioned hints for the Codex experiment.
+        #[arg(long)]
+        layered_codex: bool,
+        /// Recheck one Codex ticket against the current trusted workspace.
+        #[arg(long, conflicts_with_all = ["query", "query_stdin", "layered_codex"])]
+        expand_codex: Option<String>,
         #[arg(long, default_value_t = 5)]
         max_items: usize,
         #[arg(long, default_value_t = 16384)]
@@ -555,6 +561,8 @@ impl Cli {
             return self.root(root);
         }
         if let Memory::Recall {
+            layered_codex,
+            expand_codex,
             cwd,
             query,
             max_items,
@@ -565,7 +573,9 @@ impl Cli {
             if self.key_stdin {
                 return Err(Error::InvalidInput);
             }
+            use chm::store::RecallRequest;
             let text = match query {
+                None if expand_codex.is_some() => String::new(),
                 Some(text) => text.clone(),
                 None => {
                     let mut text = String::new();
@@ -577,7 +587,13 @@ impl Cli {
                     text
                 }
             };
-            let bytes = chm::store::recall(&self.state_dir, cwd, &text, *max_items, *max_bytes)?;
+            let request = match expand_codex {
+                Some(ticket) => RecallRequest::ExpandCodex(ticket),
+                None if *layered_codex => RecallRequest::LayeredCodex(&text),
+                None => RecallRequest::Full(&text),
+            };
+            let bytes =
+                chm::store::recall_request(&self.state_dir, cwd, request, *max_items, *max_bytes)?;
             std::io::stdout().lock().write_all(&bytes)?;
             return Ok(());
         }

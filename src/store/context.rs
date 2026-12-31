@@ -23,6 +23,8 @@ pub struct ContextPack {
 
 #[derive(Serialize)]
 pub struct ContextItem {
+    #[serde(skip)]
+    pub(super) binding_snapshot: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub capture_warnings: Vec<&'static str>,
     pub memory_id: String,
@@ -42,7 +44,7 @@ pub struct ContextWarning {
     pub reasons: Vec<&'static str>,
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Serialize)]
 struct Binding {
     source: Option<String>,
     root: Option<String>,
@@ -237,6 +239,7 @@ impl<K: KeyProvider> Store<'_, K> {
                     vec!["unverified-source"]
                 } else {
                     pack.items.push(ContextItem {
+                        binding_snapshot: crate::model::identity(&entry.bindings)?,
                         capture_warnings: entry.capture_warnings.clone(),
                         memory_id: d.memory_id.clone(),
                         version: d.version,

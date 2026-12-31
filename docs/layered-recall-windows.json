@@ -1,0 +1,258 @@
+{
+  "platform": "win32",
+  "sessions": [
+    {
+      "version": "0.153.4",
+      "enabled": false,
+      "prompt": "教我 Self-Attention",
+      "verified_hints": []
+    },
+    {
+      "version": "0.153.4",
+      "enabled": false,
+      "prompt": "直接修复 React Bug，简短汇报",
+      "verified_hints": []
+    },
+    {
+      "version": "0.153.4",
+      "enabled": false,
+      "prompt": "1 + 1 = ?",
+      "verified_hints": []
+    },
+    {
+      "version": "0.153.4",
+      "enabled": true,
+      "prompt": "教我 Self-Attention",
+      "verified_hints": [
+        "math",
+        "style"
+      ]
+    },
+    {
+      "version": "0.153.4",
+      "enabled": true,
+      "prompt": "直接修复 React Bug，简短汇报",
+      "verified_hints": [
+        "engineering"
+      ]
+    },
+    {
+      "version": "0.153.4",
+      "enabled": true,
+      "prompt": "1 + 1 = ?",
+      "verified_hints": []
+    }
+  ],
+  "model_task_success": null,
+  "units": "Incremental UTF-8 context and tool payloads only. Single runs, no model or skill.",
+  "rows": [
+    {
+      "mode": "off",
+      "prompt": "教我 Self-Attention",
+      "hits": [],
+      "missed": [
+        "math",
+        "style"
+      ],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 0,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 0
+      },
+      "hook_calls": 0,
+      "tool_calls": 0,
+      "hook_ms": 0,
+      "tool_ms": 0,
+      "total_ms": 0
+    },
+    {
+      "mode": "off",
+      "prompt": "直接修复 React Bug，简短汇报",
+      "hits": [],
+      "missed": [
+        "engineering"
+      ],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 0,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 0
+      },
+      "hook_calls": 0,
+      "tool_calls": 0,
+      "hook_ms": 0,
+      "tool_ms": 0,
+      "total_ms": 0
+    },
+    {
+      "mode": "off",
+      "prompt": "1 + 1 = ?",
+      "hits": [],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 0,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 0
+      },
+      "hook_calls": 0,
+      "tool_calls": 0,
+      "hook_ms": 0,
+      "tool_ms": 0,
+      "total_ms": 0
+    },
+    {
+      "mode": "full",
+      "prompt": "教我 Self-Attention",
+      "hits": [
+        "paper"
+      ],
+      "missed": [
+        "math",
+        "style"
+      ],
+      "irrelevant": [
+        "paper"
+      ],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 382,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 382
+      },
+      "hook_calls": 1,
+      "tool_calls": 0,
+      "hook_ms": 107.28,
+      "tool_ms": 0,
+      "total_ms": 107.28
+    },
+    {
+      "mode": "full",
+      "prompt": "直接修复 React Bug，简短汇报",
+      "hits": [
+        "engineering"
+      ],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 405,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 405
+      },
+      "hook_calls": 1,
+      "tool_calls": 0,
+      "hook_ms": 99.91,
+      "tool_ms": 0,
+      "total_ms": 99.91
+    },
+    {
+      "mode": "full",
+      "prompt": "1 + 1 = ?",
+      "hits": [],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 0,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 0
+      },
+      "hook_calls": 1,
+      "tool_calls": 0,
+      "hook_ms": 74.32,
+      "tool_ms": 0,
+      "total_ms": 74.32
+    },
+    {
+      "mode": "layered",
+      "prompt": "教我 Self-Attention",
+      "hits": [
+        "math",
+        "style"
+      ],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 725,
+        "tool_input": 45,
+        "tool_output": 1117,
+        "skill": 0,
+        "total": 1887
+      },
+      "hook_calls": 1,
+      "tool_calls": 1,
+      "hook_ms": 115.67,
+      "tool_ms": 99.73,
+      "total_ms": 215.4
+    },
+    {
+      "mode": "layered",
+      "prompt": "直接修复 React Bug，简短汇报",
+      "hits": [
+        "engineering"
+      ],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 457,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 457
+      },
+      "hook_calls": 1,
+      "tool_calls": 0,
+      "hook_ms": 96.1,
+      "tool_ms": 0,
+      "total_ms": 96.1
+    },
+    {
+      "mode": "layered",
+      "prompt": "1 + 1 = ?",
+      "hits": [],
+      "missed": [],
+      "irrelevant": [],
+      "unauthorized": 0,
+      "bytes": {
+        "resident": 0,
+        "first": 0,
+        "tool_input": 0,
+        "tool_output": 0,
+        "skill": 0,
+        "total": 0
+      },
+      "hook_calls": 1,
+      "tool_calls": 0,
+      "hook_ms": 68.37,
+      "tool_ms": 0,
+      "total_ms": 68.37
+    }
+  ]
+}

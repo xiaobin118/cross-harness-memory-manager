@@ -83,9 +83,6 @@ fn configure(lab: &Lab, curation: Value, global: Value) {
         "curation":curation,"global":global}));
 }
 
-#[path = "../common/age.rs"]
-mod age;
-
 #[test]
 fn inactivity_filters_before_limit_and_phrase_fallback_and_preserves_manual_recovery() {
     let lab = Lab::new();

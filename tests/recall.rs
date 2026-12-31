@@ -1,6 +1,10 @@
 use serde_json::{Value, json};
+#[path = "common/age.rs"]
+mod age;
 #[path = "recall/curation.rs"]
 mod curation;
+#[path = "recall/layered.rs"]
+mod layered;
 use std::{
     fs,
     io::Write,

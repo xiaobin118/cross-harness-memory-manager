@@ -15,7 +15,7 @@ pub use load_status::{
     LoadStatus, SIGNED_LIMIT, SessionReport, SignedOutcome, StoredEvidence, read_agent_cursor,
 };
 pub use query::MemorySummary;
-pub use recall::recall;
+pub use recall::{RecallRequest, recall, recall_request};
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};
 

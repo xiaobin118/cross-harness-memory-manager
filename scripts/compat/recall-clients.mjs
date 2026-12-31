@@ -20,7 +20,7 @@ function claudeCli() {
   return {exe, bash:join(git,'../bin/bash.exe')};
 }
 
-async function checkProject(cwd) {
+export async function checkProject(cwd) {
   checkAncestors(cwd);
   const system = process.platform === 'win32'
     ? join(process.env.ProgramData || 'C:\\ProgramData','OpenAI','Codex')
