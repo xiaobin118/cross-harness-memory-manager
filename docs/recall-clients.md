@@ -9,6 +9,8 @@
 
 这些版本在 Windows x64、Node.js 24.15.0 上验证。Windows 配置使用 PowerShell，Claude Code 另需 Git for Windows。其他版本或平台请独立复验。既有的[原生记忆读取探针](signed-hosts.md)仍单独检查索引、摘要或文件工具读取。
 
+成功返回时，`systemMessage` 单独提示本轮新增数量和来源，例如「CHM recall · 返回 2 条提示，展开 1 条清单 · 来源 DSH」。已保留的提示不重复计数。此消息不含正文和任务文本，客户端可能折叠或隐藏。它说明 Hook 返回了哪些内容，无法单独证明模型请求或最终采用情况。已部署用户需同步整个 `integrations/recall-clients/` 运行目录。参见[桌面使用反馈](../desktop/README.md#使用反馈)。
+
 ## 一次配置
 
 1. 选用可信、位置固定的 Node.js、CHM 可执行文件和本仓库的 `integrations/recall-clients/`。配置文件和脚本应由当前用户管理，避免项目代码修改它们。钩子会在宿主提交任务时执行。启用前确认允许把召回内容交给该宿主及其模型提供方。

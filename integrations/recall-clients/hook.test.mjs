@@ -38,7 +38,14 @@ test('prompt goes to stdin only. The returned JSON preserves the full source and
   const data = JSON.parse(additionalContext.split('\n').at(-1));
   assert.deepEqual(data.items, [item]);
   assert.equal(data.truncated, true);
-  assert.match(out.systemMessage,/truncated/);
+  assert.equal(out.systemMessage,'CHM recall · 返回 1 条正文 · 来源 DSH · truncated');
+});
+
+test('a successful hook discloses counts and safe source labels only', () => {
+  const items = ['claude','codex','claude','private_project'].map(harness => ({...item,harness}));
+  const out = runHook(event,chm,state,() => result({...ok,items}));
+  assert.equal(out.systemMessage,'CHM recall · 返回 4 条正文 · 来源 Claude、Codex、其他');
+  assert.deepEqual(JSON.parse(out.hookSpecificOutput.additionalContext.split('\n').at(-1)).items,items);
 });
 
 test('unavailable, invalid, denied and stale responses never inject partial contents or diagnostics', () => {
@@ -179,6 +186,7 @@ test('only explicit Codex mode admits hints, without bodies or retained tickets'
   assert.deepEqual(runLayeredHook(event,chm,state,[ticket],exec),{});
   const next = {...candidate,version:3,ticket:'2'.repeat(32)};
   const changed = runLayeredHook(event,chm,state,[ticket],() => result({...ok,items:[candidate,next]}));
+  assert.equal(changed.systemMessage,'CHM recall · 返回 1 条提示 · 来源 DSH');
   assert.deepEqual(JSON.parse(changed.hookSpecificOutput.additionalContext.split('\n').at(-1)).items,[next]);
   assert.match(runHook({...event,layered:true},chm,state,() => reply).systemMessage,/invalid-response/);
   const huge = result({...ok,items:[{...candidate,hint:'<'.repeat(1800)}]});

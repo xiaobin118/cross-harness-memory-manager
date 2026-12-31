@@ -20,10 +20,22 @@ test('local absolute paths on Windows require a drive and a root separator', () 
   }
 });
 
-test('preserves complete JSON records and quotes untrusted Markdown', () => {
+test('preserves complete JSON records and quotes untrusted Markdown', t => {
+  const log = t.mock.method(console, 'error', () => {});
   const text = renderReply(JSON.stringify({...ok, items:[{...item, extra:'secret'}]}));
+  assert.deepEqual(log.mock.calls[0].arguments, ['[chm-recall] 返回 1 条正文 · 来源 DSH']);
   assert.doesNotMatch(text, /<|>|secret/);
   assert.deepEqual(JSON.parse(text.split('\n').at(-1)), [item]);
+});
+
+test('success diagnostics only contain counts and fixed labels, never aborted results', t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const items = ['claude','claude','codex','private_project'].map(harness => ({...item,harness}));
+  const response = JSON.stringify({...ok,items});
+  renderReply(response,AbortSignal.abort());
+  assert.equal(log.mock.callCount(),0);
+  renderReply(response);
+  assert.deepEqual(log.mock.calls[0].arguments,['[chm-recall] 返回 4 条正文 · 来源 Claude、Codex、其他']);
 });
 
 test('malformed, restricted and over-budget replies emit only bounded diagnostic codes', t => {

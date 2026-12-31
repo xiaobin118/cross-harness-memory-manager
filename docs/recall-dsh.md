@@ -2,6 +2,8 @@
 
 Windows x64、Node.js 24.15.0、[DSH CLI 0.1.0-rc.8](https://www.npmjs.com/package/@deepseek-ai/dsh/v/0.1.0-rc.8) 的 headless 配置已验证**自动注入**。[CHM 插件](../integrations/recall-dsh/index.mjs)在 `agent/pre-step` 第一步读取本轮用户任务和 `agent.session.header.cwd`，通过标准输入向本机 CHM 查询。允许导出的完整正文、记忆 ID、版本、来源 ID、来源宿主和范围以一条带插件来源的用户消息进入首轮模型请求。无需模型选择工具。
 
+新版插件在成功构建召回消息时向标准错误输出例如 `[chm-recall] 返回 1 条正文 · 来源 Claude`。该提示只含计数与固定来源标签。查看方式取决于宿主日志配置，普通插件不会自动提交[会话记录](../desktop/README.md#使用反馈)。已安装的插件需同步更新 `index.mjs`。
+
 ## 一次配置
 
 1. 将 `chm` 和状态目录放在项目不可修改的可信位置。沿用 [Claude Code、Codex 的配置](recall-clients.md)中同一份 `recall.json`，例如在 `C:/local/chm-state/recall.json` 中配置下列项目。请将各示例路径换成实际绝对路径，Windows 需使用带盘符的本机绝对路径。
