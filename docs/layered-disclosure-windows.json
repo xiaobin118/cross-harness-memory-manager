@@ -1,0 +1,100 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "codex": "0.153.4",
+  "provider": "loopback mock",
+  "units": "First-request UTF-8 text only. User includes prompt. Excludes tool schemas and JSON framing.",
+  "match": "Complete skill includes front matter, normalizing CRLF and trimming outer whitespace. Exact compares the original file.",
+  "agents_bytes": 82,
+  "skill_bytes": 6564,
+  "rows": [
+    {
+      "mode": "off",
+      "bytes": {
+        "instructions": 14764,
+        "developer": 5523,
+        "user": 745,
+        "total": 21032,
+        "prompt": 38
+      },
+      "agents_roles": [],
+      "description_roles": [],
+      "section_roles": [],
+      "body_roles": [],
+      "complete_skill_roles": [],
+      "exact_file_roles": [],
+      "delta_vs_off": 0,
+      "delta_excluding_prompt": 0
+    },
+    {
+      "mode": "agents",
+      "bytes": {
+        "instructions": 14764,
+        "developer": 5523,
+        "user": 1045,
+        "total": 21332,
+        "prompt": 38
+      },
+      "agents_roles": [
+        "user"
+      ],
+      "description_roles": [],
+      "section_roles": [],
+      "body_roles": [],
+      "complete_skill_roles": [],
+      "exact_file_roles": [],
+      "delta_vs_off": 300,
+      "delta_excluding_prompt": 300
+    },
+    {
+      "mode": "catalog",
+      "bytes": {
+        "instructions": 14764,
+        "developer": 5945,
+        "user": 745,
+        "total": 21454,
+        "prompt": 38
+      },
+      "agents_roles": [],
+      "description_roles": [
+        "developer"
+      ],
+      "section_roles": [],
+      "body_roles": [],
+      "complete_skill_roles": [],
+      "exact_file_roles": [],
+      "delta_vs_off": 422,
+      "delta_excluding_prompt": 422
+    },
+    {
+      "mode": "explicit",
+      "bytes": {
+        "instructions": 14764,
+        "developer": 5945,
+        "user": 7563,
+        "total": 28272,
+        "prompt": 50
+      },
+      "agents_roles": [],
+      "description_roles": [
+        "developer",
+        "user"
+      ],
+      "section_roles": [
+        "user"
+      ],
+      "body_roles": [
+        "user"
+      ],
+      "complete_skill_roles": [
+        "user"
+      ],
+      "exact_file_roles": [
+        "user"
+      ],
+      "delta_vs_off": 7240,
+      "delta_excluding_prompt": 7228
+    }
+  ],
+  "explicit_vs_catalog_excluding_prompt": 6806
+}

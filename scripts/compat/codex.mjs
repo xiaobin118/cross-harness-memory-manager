@@ -25,7 +25,7 @@ export function defaultCli() {
   return "codex";
 }
 
-function config(url, useMemories, hooks) {
+function config(url, useMemories, hooks, projectDocMaxBytes) {
   return `model = "gpt-5.4"
 model_provider = "probe"
 cli_auth_credentials_store = "ephemeral"
@@ -35,7 +35,7 @@ sandbox_mode = "read-only"
 web_search = "disabled"
 allow_login_shell = false
 check_for_update_on_startup = false
-project_doc_max_bytes = 0
+project_doc_max_bytes = ${projectDocMaxBytes}
 [model_providers.probe]
 name = "Local compatibility probe"
 base_url = "${url}/v1"
@@ -82,7 +82,14 @@ function finish(res) {
   res.end();
 }
 
-export async function codexSession({cli, project, env, enabled, prompt, hooks = false, args = []}, inspect) {
+export async function codexSession({
+  cli, project, env, enabled, prompt, hooks = false, args = [], projectDocMaxBytes = 0,
+}, inspect) {
+  // Only the isolated instruction probe opts in. Never interpolate caller text into TOML.
+  if ((projectDocMaxBytes !== 0 && projectDocMaxBytes !== 1024)
+      || typeof hooks !== "boolean" || (enabled !== undefined && typeof enabled !== "boolean")) {
+    throw new Error("invalid probe config");
+  }
   const launch = (args, opts) => cli.endsWith(".js")
     ? run(process.execPath, [cli, ...args], opts)
     : run(cli, args, opts);
@@ -103,7 +110,7 @@ export async function codexSession({cli, project, env, enabled, prompt, hooks = 
     finish(res);
   }, async (url) => {
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("loopback");
-    await writeFile(join(codex, "config.toml"), config(url, enabled, hooks), { flag: "wx" });
+    await writeFile(join(codex, "config.toml"), config(url, enabled, hooks, projectDocMaxBytes), { flag: "wx" });
     const result = await launch([
       "exec", "--strict-config", "--json", "--ephemeral",
       "--skip-git-repo-check", "--ignore-rules", ...args, prompt,
