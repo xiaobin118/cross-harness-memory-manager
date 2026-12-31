@@ -44,7 +44,7 @@ export interface BrowserProps {
   finish: (text: string, error?: boolean) => void;
 }
 
-function title(entry: Diagnosis, sources: Endpoint[]) {
+export function title(entry: Diagnosis, sources: Endpoint[]) {
   const label = sources.find(e => e.file_name && e.harness === "dsh")?.file_name
     ?? sources.find(e => e.file_name)?.file_name;
   return (!entry.reasons.length && label) || short(entry.memory_id);

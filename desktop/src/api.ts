@@ -39,6 +39,33 @@ export interface Context {
   warnings: Diagnosis[];
   truncated: boolean;
 }
+export interface Candidate extends Revision {
+  dormant: boolean;
+  pinned: boolean;
+  importance: number;
+  inactive_days: number;
+  tool_sessions: number;
+  last_tool_read_at: number | null;
+}
+export interface Curation {
+  items: Candidate[];
+  as_of: number;
+  feedback_ranking: boolean;
+  forget_after_days: number | null;
+  policy_token: string;
+  mapped: boolean;
+  pin_count: number;
+  engines: { lexical: boolean; semantic: boolean };
+}
+export type Engine = "basic" | "lexical" | "semantic";
+export interface Analysis {
+  mode: Engine;
+  items: (Revision & { summary: string; stale_reasons: string[] })[];
+  pairs: {
+    left: Revision; right: Revision; kind: Engine | "exact";
+    similarity: number; check_numbers?: boolean; check_negation?: boolean;
+  }[];
+}
 export interface Conflict extends Revision {
   conflict_id: string;
   source_ids: string[];
@@ -72,6 +99,9 @@ interface Commands {
   search: [Scoped & { query: string }, { memories: Revision[] }];
   status: [Scoped & { names?: boolean }, { items: Endpoint[] }];
   diagnose: [Scoped, { items: Diagnosis[] }];
+  curate: [Scoped, { curation: Curation }];
+  policy: [Scoped & { expected: string; edit: string }, { saved: boolean }];
+  analyze: [Scoped & { items: (Id & { version: number })[]; engine: Engine }, Context | { analysis: Analysis }];
   scan: [Scoped, { items: Revision[]; gaps: string[] }];
   context: [Scoped & Id & { version: number }, Context];
   conflicts: [object, { conflicts: Conflict[] }];
@@ -103,6 +133,11 @@ export function wslLocation(dir: string) {
 export const names = { dsh: "DSH", claude: "Claude", codex: "Codex" };
 const noFallback = "不会改用 Windows 版 CHM。";
 const messages: Record<string, string> = {
+  "invalid-arguments": "当前 CHM 不支持此命令，请升级对应环境的 CLI。",
+  "policy-changed": "召回设置已被其他人修改。请刷新后再次核对。",
+  "capture-not-clean": "请先扫描并处理采集缺口，再分析正文。",
+  "analysis-incomplete": "所选记忆无法完整读取，请检查来源或缩小选择范围。",
+  "analysis-unavailable": "本地分析未完成。请检查 Python 环境、模型文件和记忆版本，或减少选择的条数。",
   "wsl-unavailable": "无法启动 WSL，请检查 WSL 和所选发行版是否可用。" + noFallback,
   "wsl-cli-unavailable": "无法运行 Linux 版 CHM。请检查该发行版默认用户的 ~/.local/bin/chm 是否存在并具有执行权限。" + noFallback,
   "wsl-invalid-path": "WSL 路径无效，请在目录选择器中输入完整的 WSL 共享路径。" + noFallback,

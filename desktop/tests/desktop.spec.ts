@@ -2,6 +2,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -161,6 +162,120 @@ test("scoped results, ordinary context, cancel, apply, undo, target drift and re
   await expect(page.getByText(/已完成审阅/)).toBeVisible();
   expect(cli("conflicts", "list").conflicts).toEqual([]);
   expect(readFileSync(file, "utf8")).toBe("外部编辑 · 请保留。");
+});
+
+test("curation preserves routing, requires explicit versions and separates analysis from policy", async ({ page }, info) => {
+  const { register, cli, state } = fixture(info);
+  const project = "Atlas";
+  const dsh = register(project, "dsh");
+  const sandbox = register("Sandbox", "dsh");
+  const note = "发布前必须运行所有测试。\n有效期至：2020-01-01";
+  for (const file of ["release.md", "deploy.md"]) writeFileSync(join(dsh, file), note);
+  writeFileSync(join(dsh, "style.md"), "文档用中英文双语编写。");
+  writeFileSync(join(dsh, "team.md"), "周五下午发布。");
+  writeFileSync(join(sandbox, "foreign.md"), "其他项目");
+  cli("scan");
+  // Only age this test's synthetic revision. Keep the machine clock untouched.
+  const aged = cli("search", "周五", "--project", project).memories[0].memory_id;
+  const db = new DatabaseSync(join(state, "memory.sqlite3"));
+  try {
+    const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name='events_no_update'").get()!;
+    db.exec("BEGIN; DROP TRIGGER events_no_update;");
+    db.prepare("UPDATE events SET observed_at=unixepoch()-8*86400 WHERE memory_id=?").run(aged);
+    db.exec(String(guard.sql) + "; COMMIT;");
+  } finally { db.close(); }
+  const friday = () => cli("recall", "--cwd", dsh, "--query", "周五").items;
+  const config = join(state, "recall.json");
+  const routes = { schema_version: 1, projects: [{ cwd: dsh, project }], global: [] };
+  writeFileSync(config, JSON.stringify(routes));
+  const baseline = cli("agent", "curate", "--project", project).curation;
+  const requests = await open(page, state);
+  await page.getByRole("menuitem", { name: "记忆整理" }).click();
+  const rows = page.locator(".curate-row:not(.curate-head)");
+  await expect(rows).toHaveCount(4);
+  for (const row of baseline.items) {
+    await expect(page.getByTitle(row.memory_id)).toContainText("v" + row.version);
+  }
+  expect(requests).not.toContain("analyze");
+  expect(requests).not.toContain("context");
+  const dialog = page.getByRole("dialog");
+  const settings = page.getByRole("button", { name: "自动召回设置" });
+  await settings.click();
+  await dialog.getByText(/闲置 7 天/).click();
+  await dialog.getByRole("button", { name: "保存设置" }).click();
+  await expect(settings).toContainText("7 天休眠");
+  const latest = () => cli("agent", "curate", "--project", project).curation;
+  expect(latest().forget_after_days).toBe(7);
+  await page.getByRole("button", { name: /固定此版本 style.md/ }).click();
+  await dialog.getByRole("button", { name: "固定此版本" }).click();
+  await expect(page.getByRole("button", { name: /取消固定 style.md/ })).toBeVisible();
+  expect(latest().items.filter((item: { pinned: boolean }) => item.pinned)).toHaveLength(1);
+  await page.getByText("休眠 1", { exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  expect(friday()).toHaveLength(0);
+  await page.getByRole("button", { name: /恢复并固定 team.md/ }).click();
+  await dialog.getByRole("button", { name: "恢复并固定" }).click();
+  await expect(page.getByText("没有休眠的记忆")).toBeVisible();
+  expect(friday()[0].memory_id).toBe(aged);
+  await page.getByText("全部 4", { exact: true }).click();
+  await page.getByRole("button", { name: /取消固定 team.md/ }).click();
+  await dialog.getByRole("button", { name: "取消固定" }).click();
+  await expect(page.getByRole("button", { name: /恢复并固定 team.md/ })).toBeVisible();
+  expect(friday()).toHaveLength(0);
+  await page.getByRole("checkbox", { name: /选择 release.md/ }).check();
+  await page.getByRole("checkbox", { name: /选择 deploy.md/ }).check();
+  await screenshot(page, "curation");
+  const analyze = page.getByRole("button", { name: /分析所选/ });
+  await analyze.click();
+  await dialog.getByRole("button", { name: /取\s*消/ }).click();
+  expect(requests).not.toContain("analyze");
+  await analyze.click();
+  await dialog.getByRole("button", { name: "确认读取并分析" }).click();
+  await expect(dialog).toContainText("正文相同");
+  await expect(dialog).toContainText("已过有效期");
+  await expect(dialog).not.toContainText("其他项目");
+  await dialog.getByRole("button", { name: /完\s*成/ }).click();
+  await analyze.click();
+  writeFileSync(join(dsh, "release.md"), "另一个版本不可隐式授权");
+  cli("scan");
+  await dialog.getByRole("button", { name: "确认读取并分析" }).click();
+  await expect(dialog).toContainText("版本冲突");
+  await expect(dialog).not.toContainText("另一个版本不可隐式授权");
+  await dialog.getByRole("button", { name: /取\s*消/ }).click();
+  await settings.click();
+  await dialog.getByText(/闲置 30 天/).click();
+  writeFileSync(config, JSON.stringify(routes));
+  await dialog.getByRole("button", { name: "保存设置" }).click();
+  await expect(dialog).toContainText("已被其他人修改");
+  expect(JSON.parse(readFileSync(config, "utf8"))).toEqual(routes);
+  await dialog.getByRole("button", { name: /取\s*消/ }).click();
+  await page.getByTitle("Sandbox").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("foreign.md");
+  await expect(analyze).toBeDisabled();
+});
+
+test("curation reviews a bilingual pair with the configured local model", async ({ page }, info) => {
+  test.skip(!process.env.CHM_CURATION_MODEL || !process.env.CHM_CURATION_PYTHON, "optional verified MiniLM and Python");
+  test.setTimeout(150_000);
+  const { register, cli, state } = fixture(info);
+  const dsh = register("Atlas", "dsh");
+  writeFileSync(join(dsh, "release.md"), "发布前必须运行所有测试。");
+  writeFileSync(join(dsh, "deploy.md"), "All tests must be run before deployment.");
+  cli("scan");
+  await open(page, state);
+  await page.getByRole("menuitem", { name: "记忆整理" }).click();
+  await page.getByRole("checkbox", { name: /选择 release.md/ }).check();
+  await page.getByRole("checkbox", { name: /选择 deploy.md/ }).check();
+  await page.getByRole("button", { name: /分析所选/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator(".ant-select").click();
+  await page.locator(".ant-select-item-option").filter({ hasText: "语义分析" }).click();
+  await dialog.getByRole("button", { name: "确认读取并分析" }).click();
+  await expect(dialog).toContainText("1 对相似内容", { timeout: 110_000 });
+  await expect(dialog).toContainText("发布前必须运行所有测试。");
+  await expect(dialog).toContainText("All tests must be run before deployment.");
+  await screenshot(page, "semantic-review");
 });
 
 test("empty directory", async ({ page }, info) => {

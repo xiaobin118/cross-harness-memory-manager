@@ -17,6 +17,21 @@ pub struct Library {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    id: String,
+    version: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    Basic,
+    Lexical,
+    Semantic,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Roots {},
@@ -37,6 +52,19 @@ pub enum Request {
     },
     Diagnose {
         project: String,
+    },
+    Curate {
+        project: String,
+    },
+    Policy {
+        project: String,
+        expected: String,
+        edit: String,
+    },
+    Analyze {
+        project: String,
+        items: Vec<Selection>,
+        engine: Engine,
     },
     Context {
         project: String,
@@ -100,6 +128,71 @@ impl Request {
                 args
             }
             Diagnose { project } => vec!["diagnose".into(), scope(project)],
+            Curate { project } => vec!["agent".into(), "curate".into(), scope(project)],
+            Policy {
+                project,
+                expected,
+                edit,
+            } => vec![
+                "agent".into(),
+                "policy".into(),
+                scope(project),
+                format!("--expected={expected}"),
+                format!("--edit={edit}"),
+            ],
+            Analyze {
+                project,
+                items,
+                engine,
+            } => {
+                if !(1..=64).contains(&items.len())
+                    || items.iter().any(|v| {
+                        v.version == 0
+                            || v.id.len() > 64
+                            || !v.id.bytes().all(|c| c.is_ascii_hexdigit())
+                            || v.id.is_empty()
+                    })
+                {
+                    return Err("invalid-input".into());
+                }
+                match engine {
+                    Engine::Basic => vec![
+                        "context".into(),
+                        scope(project),
+                        "--require-clean".into(),
+                        "--max-items=64".into(),
+                        "--max-bytes=262144".into(),
+                        format!(
+                            "--ids={}",
+                            items
+                                .iter()
+                                .map(|v| v.id.as_str())
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ),
+                        format!(
+                            "--expect-version={}",
+                            items
+                                .iter()
+                                .map(|v| v.version.to_string())
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ),
+                    ],
+                    Engine::Lexical | Engine::Semantic => {
+                        let mut args = vec!["agent".into(), "analyze".into(), scope(project)];
+                        if matches!(engine, Engine::Semantic) {
+                            args.push("--semantic".into());
+                        }
+                        args.extend(
+                            items
+                                .iter()
+                                .map(|v| format!("--item={}@{}", v.id, v.version)),
+                        );
+                        args
+                    }
+                }
+            }
             Context {
                 project,
                 id,
@@ -174,6 +267,7 @@ impl Library {
         if matches!(
             request,
             Request::Diff { .. }
+                | Request::Policy { .. }
                 | Request::Scan { .. }
                 | Request::Resolve { .. }
                 | Request::Bind { .. }
@@ -226,6 +320,25 @@ impl Library {
                 return Err("cli-protocol".into());
             }
             self.preview = Some(id);
+        } else if let Request::Analyze {
+            engine: Engine::Basic,
+            ref items,
+            ..
+        } = request
+        {
+            if json["truncated"] != false
+                || !json["warnings"].as_array().is_some_and(Vec::is_empty)
+                || !json["items"].as_array().is_some_and(|rows| {
+                    rows.len() == items.len()
+                        && rows.iter().zip(items).all(|(row, selected)| {
+                            row["memory_id"] == selected.id
+                                && row["version"] == selected.version
+                                && row.get("capture_warnings").is_none()
+                        })
+                })
+            {
+                return Err("analysis-incomplete".into());
+            }
         }
         Ok(json)
     }
@@ -234,6 +347,24 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curation_only_uses_explicit_versions_and_trusted_engines() {
+        let request = |id: &str| Request::Analyze {
+            project: "demo".into(),
+            engine: Engine::Basic,
+            items: vec![Selection {
+                id: id.into(),
+                version: 3,
+            }],
+        };
+        assert!(request("abc,def").args().is_err());
+        let args = request("abcd").args().unwrap();
+        assert!(args.iter().any(|s| s == "--require-clean"));
+        assert!(args.iter().any(|s| s == "--expect-version=3"));
+        assert!(serde_json::from_str::<Request>(
+            r#"{"kind":"analyze","project":"demo","items":[],"engine":"semantic","python":"untrusted"}"#).is_err());
+    }
 
     #[test]
     fn no_raw_cli_or_flag_injection() {

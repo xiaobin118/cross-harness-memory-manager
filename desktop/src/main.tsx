@@ -4,16 +4,18 @@ import { Alert, Button, ConfigProvider, Empty, Menu, Spin, Tree, Tooltip } from 
 import zhCN from "antd/locale/zh_CN";
 import {
   BookOpen, ChevronsUpDown, PanelLeft, FolderClosed, FolderOpen, Folders, GitPullRequest,
-  HardDrive, RefreshCw, ScanLine, ShieldCheck, Terminal,
+  HardDrive, RefreshCw, ScanLine, ShieldCheck, Terminal, ListFilter,
 } from "lucide-react";
 import { clean, client, compactPath, explain, selectState, wslLocation, type Client, type Root } from "./api";
 import { RootTable, Browser } from "./Library";
+import { Curator } from "./Curator";
 import mark from "./mark.svg";
 import "./style.css";
 
-type Page = "memories" | "conflicts" | "roots";
+type Page = "memories" | "curation" | "conflicts" | "roots";
 const pages = {
   memories: { label: "记忆库", icon: <BookOpen /> },
+  curation: { label: "记忆整理", icon: <ListFilter /> },
   conflicts: { label: "冲突审阅", icon: <GitPullRequest /> },
   roots: { label: "根目录", icon: <Folders /> },
 };
@@ -159,6 +161,8 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
           </Empty></div>
           : !data ? <div className="center"><Spin/></div>
           : page === "roots" ? <RootTable roots={local} health={data.health}/>
+          : page === "curation" ? <Curator key={project + ":" + epoch} call={call}
+              project={project} endpoints={data.endpoints} busy={busy} healthy={healthy === local.length} />
           : <Browser key={project + ":" + page} call={call} roots={local} project={project}
               conflictsOnly={page === "conflicts"} entries={page === "conflicts" ? conflicts : data.entries}
               endpoints={data.endpoints} busy={busy}
