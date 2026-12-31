@@ -91,6 +91,9 @@ pub enum Request {
         #[serde(default)]
         names: bool,
     },
+    Evidence {
+        project: String,
+    },
     Diagnose {
         project: String,
     },
@@ -199,6 +202,7 @@ impl Request {
                 }
                 args
             }
+            Evidence { project } => vec!["evidence".into(), "list".into(), scope(project)],
             Diagnose { project } => vec!["diagnose".into(), scope(project)],
             Curate { project } => vec!["agent".into(), "curate".into(), scope(project)],
             Policy {
@@ -399,6 +403,21 @@ impl Library {
                 return Err("wsl-state-unavailable".into());
             }
             return Err(json["error"].as_str().unwrap_or("cli-protocol").into());
+        }
+        if let Request::Evidence { .. } = request {
+            // Keep stable session references and signer identifiers out of the webview.
+            let mut sessions = std::collections::HashMap::new();
+            for row in json["items"].as_array_mut().ok_or("cli-protocol")? {
+                let fields = row.as_object_mut().ok_or("cli-protocol")?;
+                let reference = fields.remove("session_ref").ok_or("cli-protocol")?;
+                let next = sessions.len() + 1;
+                let number = sessions
+                    .entry(reference.as_str().ok_or("cli-protocol")?.to_owned())
+                    .or_insert(next);
+                let signed = fields.remove("agent_id").is_some_and(|id| id.is_string());
+                fields.insert("session".into(), Value::from(*number));
+                fields.insert("signed".into(), Value::Bool(signed));
+            }
         }
         if let Request::WslDiscover { .. } = request {
             json["configured"] =

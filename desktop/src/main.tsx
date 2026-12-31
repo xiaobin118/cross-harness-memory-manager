@@ -3,20 +3,22 @@ import { createRoot } from "react-dom/client";
 import { Alert, Button, ConfigProvider, Empty, Menu, Spin, Tree, Tooltip } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
-  BookOpen, ChevronsUpDown, PanelLeft, FolderClosed, FolderOpen, Folders, GitPullRequest,
+  Activity, BookOpen, ChevronsUpDown, PanelLeft, FolderClosed, FolderOpen, Folders, GitPullRequest,
   HardDrive, RefreshCw, ScanLine, ShieldCheck, Terminal, ListFilter,
 } from "lucide-react";
 import { clean, client, compactPath, explain, selectState, wslLocation, type Client, type Root } from "./api";
 import { RootTable, Browser } from "./Library";
+import { Feedback } from "./Feedback";
 import { Curator } from "./Curator";
 import { WslSources } from "./WslSources";
 import mark from "./mark.svg";
 import "./style.css";
 
-type Page = "memories" | "curation" | "conflicts" | "roots";
+type Page = "feedback" | "memories" | "curation" | "conflicts" | "roots";
 const windows = /Windows/i.test(navigator.userAgent);
 const pages = {
   memories: { label: "记忆库", icon: <BookOpen /> },
+  feedback: { label: "使用反馈", icon: <Activity /> },
   curation: { label: "记忆整理", icon: <ListFilter /> },
   conflicts: { label: "冲突审阅", icon: <GitPullRequest /> },
   roots: { label: "根目录", icon: <Folders /> },
@@ -43,6 +45,7 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
   const [showEmpty, setShowEmpty] = useState(false);
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState<Page>("memories");
+  const [jump, setJump] = useState<{ project: string; id: string }>();
   const [fatal, setFatal] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -111,7 +114,7 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
     <aside hidden={compact}>
       <Brand />
       <div className="nav-body">
-        <Menu selectedKeys={[page]} onClick={e => setPage(e.key as Page)}
+        <Menu selectedKeys={[page]} onClick={e => { setJump(undefined); setPage(e.key as Page); }}
           items={Object.entries(pages).map(([key, value]) => ({
             key, icon: value.icon, disabled: !project || busy,
             label: key === "conflicts" && conflicts.length ? value.label + " · " + conflicts.length : value.label,
@@ -133,6 +136,7 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
           }))}
           onSelect={keys => {
             if (keys.length && keys[0] !== project) {
+              setJump(undefined);
               setSelected(String(keys[0]));
               setNotice(undefined);
             }
@@ -190,9 +194,13 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
           </Empty></div>
           : !data ? <div className="center"><Spin/></div>
           : page === "roots" ? <RootTable roots={local} health={data.health}/>
+          : page === "feedback" ? <Feedback key={project + ":" + epoch} call={call}
+              project={project} roots={local} endpoints={data.endpoints}
+              onOpen={id => { setJump({ project, id }); setPage("memories"); }} />
           : page === "curation" ? <Curator key={project + ":" + epoch} call={call}
               project={project} endpoints={data.endpoints} busy={busy} healthy={healthy === local.length} />
           : <Browser key={project + ":" + page} call={call} roots={local} project={project}
+              initialMemory={page === "memories" && jump?.project === project ? jump.id : undefined}
               conflictsOnly={page === "conflicts"} entries={page === "conflicts" ? conflicts : data.entries}
               endpoints={data.endpoints} busy={busy}
               finish={(text, error = false) => {

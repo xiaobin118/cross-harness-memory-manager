@@ -609,3 +609,72 @@ test("sidebar recovers when scanning the last visible project finds no memory", 
   await expect(page.locator(".entry")).toHaveCount(1);
   await expect(side.getByText(/空项目/)).toHaveCount(0);
 });
+
+test("usage feedback separates current binding reports from adoption and opens only on demand", async ({ page }, info) => {
+  const { register, state, cli } = fixture(info);
+  const project = "Learning";
+  const claude = join(register(project, "claude"), "shared.md");
+  writeFileSync(claude, "Claude synthetic content");
+  writeFileSync(join(register(project, "dsh"), "topic.md"), "DSH synthetic content");
+  cli("scan");
+  const calls = await open(page, state);
+  const feedback = page.getByRole("menuitem", { name: "使用反馈" });
+  await feedback.click();
+  const panel = page.getByRole("region", { name: "来源反馈" });
+  const signal = (name: string) => panel.getByRole("button", { name, exact: true });
+  const rows = panel.locator(".binding-row");
+  await expect(rows).toHaveCount(2);
+  await expect(panel).toContainText("模型采纳未知");
+  await expect(rows.filter({ hasText: "会话加载未知" })).toHaveCount(2);
+  await expect(rows.filter({ hasText: "工具读取未知" })).toHaveCount(2);
+
+  // Synthetic observations go through the real evidence API in a separate process.
+  const { items } = cli("load-status", "--project", project);
+  const observation = (harness: string, kind: string) => {
+    const { memory_id, source_id, version, binding_position } =
+      items.find((item: { harness: string }) => item.harness === harness);
+    return { memory_id, source_id, version, binding_position, kind };
+  };
+  execFileSync(binary, ["--state-dir", state, "--json", "memory", "evidence", "record", "--project", project], {
+    input: JSON.stringify({
+      schema_version: 1, producer: "external", session_id: randomBytes(16).toString("hex"),
+      observations: [observation("dsh", "session-loaded"), observation("claude", "tool-read")],
+    }),
+  });
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(signal("DSH 会话加载")).toHaveText("1");
+  await expect(signal("Claude 工具读取")).toHaveText("1");
+  await expect(signal("DSH 工具读取")).toHaveText("0");
+  await expect(signal("Claude 会话加载")).toHaveText("0");
+  await expect(panel).toContainText("模型采纳未知");
+  await expect(rows.filter({ hasText: "topic.md" })).toContainText("会话加载已报告");
+  const sessions = page.getByRole("region", { name: "会话记录" });
+  await expect(sessions).toContainText("会话加载");
+  await expect(sessions).toContainText("工具读取");
+  await expect(sessions).toContainText("未签名");
+  await expect(sessions).toContainText("1 个会话 · 2 条报告");
+  await panel.getByRole("heading", { name: "来源反馈" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await screenshot(page, "feedback");
+  await signal("Claude 会话加载").click();
+  await expect(rows).toHaveCount(0);
+  await expect(panel).toContainText("暂无匹配的绑定记录");
+  await signal("Claude 工具读取").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("shared.md");
+  await expect(rows).toContainText("工具读取已报告");
+  await expect(rows).toContainText("会话加载未知");
+  expect(calls).not.toContain("context");
+  await rows.click();
+  await expect(page.locator(".context")).toHaveText("Claude synthetic content");
+
+  // A previous tool report must not carry over to a new version.
+  await page.keyboard.press("Escape");
+  await feedback.click();
+  await expect(signal("Claude 工具读取")).toHaveText("1");
+  writeFileSync(claude, "Claude synthetic revision two");
+  await page.getByRole("button", { name: "扫描项目" }).click();
+  await expect(signal("Claude 工具读取")).toHaveText("0");
+  await expect(signal("DSH 会话加载")).toHaveText("1");
+  await expect(sessions).toContainText("历史或待刷新");
+});

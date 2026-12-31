@@ -221,3 +221,10 @@ header { flex: 0 0 62px; display: flex; align-items: center; justify-content: sp
   .reader-nav { margin-bottom: 18px; }
   .sources { margin-top: 30px; }
 }
+
+.feedback-page { width: min(930px, 92%); padding-top: 28px; }
+.feedback-history { margin: 18px 0 26px; padding: 16px 20px; border-radius: 14px; background: var(--gray); }
+.feedback-history > .row:first-child { margin-bottom: 9px; }
+.feedback-history p { color: var(--secondary); font-size: 13px; }
+.observation { flex-wrap: wrap; gap: 5px 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.observed-source { flex: 1; min-width: 120px; overflow-wrap: anywhere; }

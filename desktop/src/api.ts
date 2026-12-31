@@ -34,6 +34,15 @@ export interface Endpoint extends Revision {
   recorded_sessions: number;
   authenticated_sessions: number;
 }
+export interface Observation extends Revision {
+  source_id: string;
+  binding_position: number;
+  kind: "session-loaded" | "tool-read";
+  recorded_at: number;
+  session: number;
+  signed: boolean;
+  current: boolean;
+}
 export interface Context {
   items: (Revision & { body: string; source_id: string; capture_warnings?: string[] })[];
   warnings: Diagnosis[];
@@ -118,6 +127,7 @@ interface Commands {
   health: [Scoped, { items: Health[] }];
   search: [Scoped & { query: string }, { memories: Revision[] }];
   status: [Scoped & { names?: boolean }, { items: Endpoint[] }];
+  evidence: [Scoped, { items: Observation[] }];
   diagnose: [Scoped, { items: Diagnosis[] }];
   curate: [Scoped, { curation: Curation }];
   policy: [Scoped & { expected: string; edit: string }, { saved: boolean }];

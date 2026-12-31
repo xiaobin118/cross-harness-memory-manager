@@ -39,6 +39,7 @@ export function RootTable({ roots, health }: { roots: Root[]; health: Health[] }
 }
 
 export interface BrowserProps {
+  initialMemory?: string;
   project: string;
   call: Client;
   roots: Root[];
@@ -66,7 +67,7 @@ export function Browser(props: BrowserProps) {
   const input = useRef<InputRef>(null);
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
-  const [id, setId] = useState<string>();
+  const [id, setId] = useState<string | undefined>(props.initialMemory);
   const [hits, setHits] = useState<Revision[]>();
   const [error, setError] = useState("");
 

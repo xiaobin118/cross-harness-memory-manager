@@ -1,0 +1,30 @@
+.binding-feedback { margin-top: 30px; }
+.binding-feedback p { font-size: 13px; color: var(--secondary); margin-top: 6px; }
+.binding-feedback table {
+  width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0 10px;
+  font-variant-numeric: tabular-nums; font-size: 13px;
+}
+.binding-feedback th { font-weight: 500; padding: 8px 0; }
+.binding-feedback thead th { color: var(--secondary); background: var(--gray); font-size: 12px; }
+.binding-feedback th:first-child { text-align: left; padding-left: 12px; width: 16%; border-radius: 9px 0 0 9px; }
+.binding-feedback th:last-child { border-radius: 0 9px 9px 0; }
+.binding-feedback tbody tr { border-bottom: 1px solid var(--line); }
+.binding-feedback td { padding: 4px 2px; }
+.binding-feedback td button, .binding-row {
+  display: flex; align-items: center; width: 100%; background: transparent;
+  border: 0; border-radius: 9px; gap: 10px; padding: 9px 4px;
+}
+.binding-feedback td button { justify-content: center; font-weight: 500; }
+.binding-feedback td button:hover, .binding-row:hover { background: var(--gray); }
+.binding-feedback td button[aria-pressed=true] { color: var(--success); background: #edf7f1; }
+.binding-feedback meter { width: 44%; height: 10px; }
+.binding-feedback meter::-webkit-meter-bar { background: #ededed; border: none; }
+.binding-feedback meter::-webkit-meter-optimum-value { background: #36815f; border-radius: 4px; }
+.binding-heading { margin: 24px 0 6px; min-height: 26px; }
+.binding-row { text-align: left; padding: 12px; }
+.binding-name { flex: 1; min-width: 0; }
+.binding-name bdi { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.binding-signals { font-size: 12px; text-align: right; }
+.binding-row small { display: block; margin-top: 4px; }
+.binding-row > svg { color: var(--quiet); }
+.binding-feedback .ant-pagination { margin-top: 12px; }
