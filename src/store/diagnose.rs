@@ -26,6 +26,28 @@ pub struct Diagnosis {
 }
 
 impl<K> Store<'_, K> {
+    /// For projection previews the caller already holds registry and capture locks.
+    pub(crate) fn check_preview(&self, scope: &str, id: &str, target: &str) -> Result<()> {
+        let selected = HashSet::from([id]);
+        let rows = diagnosis_filtered(&self.db, scope, Some(&selected))?;
+        match rows.as_slice() {
+            [row] if row.reasons.is_empty() => Ok(()),
+            // A new shared.md is tracked as missing until its first publication.
+            [row]
+                if row.reasons == ["missing"]
+                    && !self.db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM bindings WHERE memory_id=?1
+                 AND binding_id<>?2 AND last_action='missing')",
+                        [id, target],
+                        |r| r.get::<_, bool>(0),
+                    )? =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::ProjectionDenied),
+        }
+    }
+
     pub fn diagnose(&self, project: &str) -> Result<Vec<Diagnosis>> {
         let dir = state(&self.db)?;
         let _roots = registry::read_lock(dir)?;

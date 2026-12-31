@@ -6,6 +6,7 @@ mod event;
 mod load_status;
 mod materialize;
 mod query;
+mod recall;
 pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextPolicy, ContextWarning};
 pub use diagnose::Diagnosis;
@@ -14,6 +15,7 @@ pub use load_status::{
     SIGNED_LIMIT, SessionReport, SignedOutcome, StoredEvidence, read_agent_cursor,
 };
 pub use query::MemorySummary;
+pub use recall::recall;
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};
 
@@ -27,6 +29,7 @@ pub struct Store<'a, K> {
 }
 
 const SCHEMA: &str = include_str!("../migrations/001_core.sql");
+const DATABASE_VERSION: i64 = 7;
 
 impl<'a, K: KeyProvider> Store<'a, K> {
     pub fn open(path: &Path, vault: &'a Vault<K>) -> Result<Self> {
@@ -49,7 +52,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if !(0..=7).contains(&version) {
+        if !(0..=DATABASE_VERSION).contains(&version) {
             return Err(Error::DatabaseIncompatible);
         }
         if version == 0 {
@@ -75,7 +78,7 @@ impl<'a, K: KeyProvider> Store<'a, K> {
         }
         if version < 7 {
             tx.execute_batch(include_str!("../migrations/007_feedback.sql"))?;
-            tx.pragma_update(None, "user_version", 7)?;
+            tx.pragma_update(None, "user_version", DATABASE_VERSION)?;
         }
         // Also cover existing v6 stores. This optional lookup index adds
         // no new data fields or compatibility requirements for readers.

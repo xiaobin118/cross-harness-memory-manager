@@ -44,7 +44,6 @@ impl<K> Store<'_, K> {
         if query.trim().is_empty() || query.contains('\0') {
             return Err(Error::InvalidInput);
         }
-        let phrase = format!("\"{}\"", query.replace('"', "\"\""));
         // A new hard link can revoke eligibility before a sealed revision
         // reaches the central DB. Do not disclose a hit on the old FTS row.
         let _guard = if self
@@ -56,12 +55,56 @@ impl<K> Store<'_, K> {
         } else {
             None
         };
+        self.search_locked(project, query, None, -1, false)
+    }
+
+    pub(super) fn search_locked(
+        &self,
+        project: &str,
+        query: &str,
+        allowed: Option<&[(&str, u64)]>,
+        limit: i64,
+        task_terms: bool,
+    ) -> Result<Vec<MemorySummary>> {
         let restricted = diagnose::restricted_sources(&self.db)?;
+        let phrase = if task_terms {
+            let words: Vec<_> = query
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| word.chars().count() >= 4)
+                .filter(|word| {
+                    !matches!(
+                        word.to_ascii_lowercase().as_str(),
+                        "what"
+                            | "which"
+                            | "with"
+                            | "from"
+                            | "that"
+                            | "this"
+                            | "please"
+                            | "should"
+                            | "does"
+                            | "have"
+                            | "could"
+                            | "would"
+                            | "your"
+                            | "about"
+                    )
+                })
+                .take(12)
+                .map(|word| format!("\"{word}\""))
+                .collect();
+            if words.is_empty() {
+                return Ok(Vec::new());
+            }
+            words.join(" OR ")
+        } else {
+            format!("\"{}\"", query.replace('"', "\"\""))
+        };
         // unicode61 can tokenize a whole Han sentence as one word. Supplement
         // ranked phrase matches with exact substrings of the same scoped FTS
         // rows. For punctuation-bearing Han queries, a token-only match would
         // silently discard e.g. percent signs, underscores and quotes.
-        let literal = query.chars().any(is_han).then_some(query);
+        let literal = (!task_terms && query.chars().any(is_han)).then_some(query);
         let exact = literal.is_some()
             && query
                 .chars()
@@ -84,7 +127,10 @@ impl<K> Store<'_, K> {
              WHERE r.memory_id NOT IN (
                SELECT memory_id FROM bindings WHERE source_id IN (SELECT value FROM json_each(?5))
              )
-             ORDER BY h.tier, h.score, r.memory_id",
+             AND (?6 IS NULL OR (r.memory_id, r.version) IN (
+                SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(?6)
+             ))
+             ORDER BY h.tier, h.score, r.memory_id LIMIT ?7",
         )?;
         let rows = statement.query_map(
             params![
@@ -92,7 +138,9 @@ impl<K> Store<'_, K> {
                 phrase,
                 literal,
                 exact,
-                serde_json::to_string(&restricted)?
+                serde_json::to_string(&restricted)?,
+                allowed.map(serde_json::to_string).transpose()?,
+                limit
             ],
             read_summary,
         )?;

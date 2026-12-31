@@ -42,6 +42,13 @@ pub struct ProjectionReceipt {
     pub changed: bool,
 }
 
+#[derive(Serialize)]
+pub struct ProjectionDiff {
+    pub plan: PlanView,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
 pub struct Target {
     pub root_id: String,
     pub version: u64,
@@ -372,6 +379,45 @@ impl<K: KeyProvider> Store<'_, K> {
         Ok(view)
     }
 
+    /// Inspect the exact planned bytes, including the backup for an undo. The
+    /// CLI holds the registry read lock. Never render the unreviewed live file.
+    pub fn projection_diff(&self, id: &str, root: &RegisteredRoot) -> Result<ProjectionDiff> {
+        let state = Path::new(self.db.path().ok_or(Error::InvalidInput)?)
+            .parent()
+            .ok_or(Error::InvalidInput)?;
+        let _capture = crate::collector::lock(state)?;
+        let plan = log::load(&self.db, id)?;
+        if log::operation(&self.db, id)?.is_some() {
+            return Err(Error::StaleVersion);
+        }
+        plan.check_policy()?;
+        log::validate(&self.db, &plan)?;
+        self.check_preview(&plan.scope, &plan.memory_id, &plan.endpoint.binding_id)?;
+        let text = |body: &BodyRef| -> Result<String> {
+            let input = self.vault.snapshot(body)?;
+            if crate::vault::requires_sealing(&input)
+                || input.source_id.as_str() != plan.endpoint.binding_id
+                || input.evidence.root_id != root.id()
+                || input.evidence.scope.as_ref() != Some(&plan.scope)
+                || input.evidence.role != ResourceRole::ClaudeShared
+            {
+                return Err(Error::ProjectionDenied);
+            }
+            String::from_utf8(input.bytes).map_err(|_| Error::InvalidInput)
+        };
+        let before = plan.baseline.as_ref().map(text).transpose()?;
+        let after = plan.output.as_ref().map(text).transpose()?;
+        if raw(&plan.endpoint.read(root)?) != before.as_deref().map(str::as_bytes) {
+            return Err(Error::StaleVersion);
+        }
+        log::validate(&self.db, &plan)?;
+        Ok(ProjectionDiff {
+            plan: plan.view(),
+            before,
+            after,
+        })
+    }
+
     /// Restoration is a separate, explicitly applied plan. A subsequent local
     /// edit, confirmation or head change invalidates the old operation.
     pub fn undo(&mut self, operation: &str, root: &RegisteredRoot) -> Result<PlanView> {
@@ -447,13 +493,37 @@ impl<K: KeyProvider> Store<'_, K> {
     /// Serialize physical writers across processes. SQLite also fences this
     /// memory from prepare through readback, including across process crashes.
     pub fn apply(&mut self, id: &str, root: &RegisteredRoot) -> Result<ProjectionReceipt> {
+        self.apply_checked(id, root, false)
+    }
+
+    /// Interactive clients displaying a diff must recheck its disclosure
+    /// policy under the writer lock. Bare apply also supports central merges
+    /// without an individually exportable source.
+    pub fn apply_exportable(
+        &mut self,
+        id: &str,
+        root: &RegisteredRoot,
+    ) -> Result<ProjectionReceipt> {
+        self.apply_checked(id, root, true)
+    }
+
+    fn apply_checked(
+        &mut self,
+        id: &str,
+        root: &RegisteredRoot,
+        require_exportable: bool,
+    ) -> Result<ProjectionReceipt> {
         let dir = Path::new(self.db.path().ok_or(Error::InvalidInput)?)
             .parent()
             .ok_or(Error::InvalidInput)?;
         let _capture = crate::collector::lock(dir)?;
-        if log::operation(&self.db, id)?.is_none_or(|(s, _)| s != "confirmed") {
+        let operation = log::operation(&self.db, id)?;
+        if operation.as_ref().is_none_or(|(s, _)| s != "confirmed") {
             let plan = log::load(&self.db, id)?;
             crate::collector::require_drained(&self.db, &plan.memory_id)?;
+            if require_exportable && operation.is_none() {
+                self.check_preview(&plan.scope, &plan.memory_id, &plan.endpoint.binding_id)?;
+            }
         }
         self.recover_projection(id, root, None)
     }

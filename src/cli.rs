@@ -42,6 +42,26 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Memory {
+    /// Recall approved project memories for a task. Read-only, always JSON.
+    Recall {
+        /// Working directory resolved against the trusted state/recall.json.
+        #[arg(long, default_value = ".")]
+        cwd: PathBuf,
+        #[arg(
+            long,
+            required_unless_present = "query_stdin",
+            conflicts_with = "query_stdin",
+            allow_hyphen_values = true
+        )]
+        query: Option<String>,
+        /// Read up to 16 KiB of UTF-8 task text without exposing it in argv.
+        #[arg(long, conflicts_with = "key_stdin")]
+        query_stdin: bool,
+        #[arg(long, default_value_t = 5)]
+        max_items: usize,
+        #[arg(long, default_value_t = 16384)]
+        max_bytes: usize,
+    },
     /// Find local memory directories without importing bodies or changing state.
     Discover {
         #[command(flatten)]
@@ -142,7 +162,12 @@ enum Memory {
     #[command(subcommand)]
     Projection(Projection),
     /// Commit a previously previewed merge or projection.
-    Apply { plan_id: String },
+    Apply {
+        plan_id: String,
+        /// Recheck the projection preview's source policy before publishing.
+        #[arg(long)]
+        require_exportable: bool,
+    },
     /// Preview a reverse projection. Apply the returned plan to restore it.
     Undo { operation_id: String },
 }
@@ -252,6 +277,8 @@ enum Projection {
     },
     /// Preview the current memory version for this binding.
     Plan { binding_id: String },
+    /// Read the ordinary before/after text of a current, unexecuted plan.
+    Diff { plan_id: String },
 }
 
 #[derive(Subcommand)]
@@ -406,6 +433,7 @@ fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a Regi
 impl Cli {
     pub fn json_errors(&self) -> bool {
         self.json
+            || matches!(self.command, Command::Memory(Memory::Recall { .. }))
             || matches!(
                 self.command,
                 Command::Memory(Memory::Context {
@@ -449,6 +477,33 @@ impl Cli {
         }
         if let Memory::Root(root) = command {
             return self.root(root);
+        }
+        if let Memory::Recall {
+            cwd,
+            query,
+            max_items,
+            max_bytes,
+            ..
+        } = command
+        {
+            if self.key_stdin {
+                return Err(Error::InvalidInput);
+            }
+            let text = match query {
+                Some(text) => text.clone(),
+                None => {
+                    let mut text = String::new();
+                    std::io::stdin()
+                        .lock()
+                        .take(16385)
+                        .read_to_string(&mut text)
+                        .map_err(|_| Error::InvalidInput)?;
+                    text
+                }
+            };
+            let bytes = chm::store::recall(&self.state_dir, cwd, &text, *max_items, *max_bytes)?;
+            std::io::stdout().lock().write_all(&bytes)?;
+            return Ok(());
         }
         if let Memory::Discover { locations, files } = command {
             return self.print_result("discovery", locations.discover(*files)?);
@@ -658,7 +713,8 @@ impl Cli {
         }
         let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
         let memories = match command {
-            Memory::Discover { .. }
+            Memory::Recall { .. }
+            | Memory::Discover { .. }
             | Memory::Root(_)
             | Memory::Scan { .. }
             | Memory::Watch { .. }
@@ -716,10 +772,26 @@ impl Cli {
                 let root = registered_root(&roots, &target.root_id)?;
                 return self.print_result("plan", store.plan(binding_id, target.version, root)?);
             }
-            Memory::Apply { plan_id } => {
+            Memory::Projection(Projection::Diff { plan_id }) => {
+                let target = store.projection_target(plan_id)?.ok_or(Error::Missing)?;
+                let root = registered_root(&roots, &target.root_id)?;
+                return self.print_result("diff", store.projection_diff(plan_id, root)?);
+            }
+            Memory::Apply {
+                plan_id,
+                require_exportable,
+            } => {
                 if let Some(target) = store.projection_target(plan_id)? {
                     let root = registered_root(&roots, &target.root_id)?;
-                    return self.print_result("receipt", store.apply(plan_id, root)?);
+                    let receipt = if *require_exportable {
+                        store.apply_exportable(plan_id, root)?
+                    } else {
+                        store.apply(plan_id, root)?
+                    };
+                    return self.print_result("receipt", receipt);
+                }
+                if *require_exportable {
+                    return Err(Error::ProjectionDenied);
                 }
                 return self.print_result("receipt", store.apply_merge(plan_id)?);
             }

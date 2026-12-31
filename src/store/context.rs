@@ -10,10 +10,7 @@ use crate::{
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Serialize)]
 pub struct ContextPack {
@@ -165,6 +162,20 @@ impl<K: KeyProvider> Store<'_, K> {
         policy: ContextPolicy<'_>,
         before_recheck: impl FnOnce(),
     ) -> Result<ContextPack> {
+        let state = super::diagnose::state(&self.db)?;
+        let _registry = registry::read_lock(state)?;
+        let _capture = collector::lock(state)?;
+        self.context_locked(project, ids, policy, before_recheck)
+    }
+
+    /// Recall keeps the same locks across search, project and global reads.
+    pub(super) fn context_locked(
+        &self,
+        project: &str,
+        ids: &[String],
+        policy: ContextPolicy<'_>,
+        before_recheck: impl FnOnce(),
+    ) -> Result<ContextPack> {
         if project.trim().is_empty() || ids.is_empty() || ids.iter().any(|id| id.trim().is_empty())
         {
             return Err(Error::InvalidInput);
@@ -184,11 +195,7 @@ impl<K: KeyProvider> Store<'_, K> {
         {
             return Err(Error::InvalidInput);
         }
-        let state = Path::new(self.db.path().ok_or(Error::InvalidInput)?)
-            .parent()
-            .ok_or(Error::InvalidInput)?;
-        let _registry = registry::read_lock(state)?;
-        let _capture = collector::lock(state)?;
+        let state = super::diagnose::state(&self.db)?;
         let scope = project_scope(project);
         let roots = registry::list(state)?.roots;
         let selected = select(&self.db, &scope, &order)?;

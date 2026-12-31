@@ -1,0 +1,308 @@
+//! A trusted per-state routing table. Neither a repository nor a model may
+//! supply a project or broaden an approved global revision at query time.
+use super::{ContextItem, ContextPolicy, Store};
+use crate::{
+    Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
+    vault::Vault,
+};
+use rusqlite::{Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Routes {
+    schema_version: u32,
+    projects: Vec<Mapping>,
+    #[serde(default)]
+    global: Vec<Grant>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Mapping {
+    cwd: PathBuf,
+    project: String,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    project: String,
+    memory_id: String,
+    version: u64,
+}
+
+impl Routes {
+    fn load(state: &Path) -> Result<Self> {
+        let file = state.join("recall.json");
+        if !check_components(&file)? || !file.is_file() {
+            return Err(Error::RootUnavailable);
+        }
+        let mut buf = Vec::new();
+        File::open(file)?.take(65537).read_to_end(&mut buf)?;
+        if buf.len() > 65536 {
+            return Err(Error::InvalidInput);
+        }
+        let config: Self = serde_json::from_slice(&buf)?;
+        let mut granted = HashSet::new();
+        if config.schema_version != SCHEMA_VERSION
+            || config.global.len() > 64
+            || config.global.iter().any(|g| {
+                g.project.trim().is_empty()
+                    || g.version == 0
+                    || g.memory_id.is_empty()
+                    || !granted.insert(&g.memory_id)
+            })
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(config)
+    }
+
+    fn resolve(&self, cwd: &Path) -> std::result::Result<&str, &'static str> {
+        if !cwd.is_dir() || !check_components(cwd).unwrap_or(false) {
+            return Err("unmapped");
+        }
+        let cwd = dunce::canonicalize(cwd).map_err(|_| "unmapped")?;
+        let mut matched = None;
+        let mut seen = HashSet::new();
+        for route in &self.projects {
+            if !route.cwd.is_absolute()
+                || route.project.trim().is_empty()
+                || route
+                    .cwd
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err("invalid-config");
+            }
+            // An offline unrelated workspace must not break a live one.
+            if !check_components(&route.cwd).map_err(|_| "invalid-config")? {
+                continue;
+            }
+            let dir = dunce::canonicalize(&route.cwd).map_err(|_| "invalid-config")?;
+            if !seen.insert(dir.clone()) {
+                return Err("ambiguous");
+            }
+            let depth = dir.components().count();
+            if cwd.starts_with(&dir) && matched.is_none_or(|(best, _)| best < depth) {
+                matched = Some((depth, route.project.as_str()));
+            }
+        }
+        matched.map(|(_, project)| project).ok_or("unmapped")
+    }
+}
+
+#[derive(Serialize)]
+struct Item {
+    scope: &'static str,
+    #[serde(flatten)]
+    item: ContextItem,
+}
+
+#[derive(Serialize)]
+struct Report {
+    schema_version: u32,
+    status: &'static str,
+    items: Vec<Item>,
+    warnings: BTreeSet<&'static str>,
+    truncated: bool,
+}
+
+impl Report {
+    fn empty(status: &'static str) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            status,
+            items: vec![],
+            warnings: BTreeSet::new(),
+            truncated: false,
+        }
+    }
+
+    // Charge the serialized envelope (including escaping, scope and newline).
+    // Never send a partial body or a mismatched ID. Drop only a suffix.
+    fn render(mut self, max_bytes: usize) -> Result<Vec<u8>> {
+        loop {
+            let mut json = serde_json::to_vec(&self)?;
+            json.push(b'\n');
+            if json.len() <= max_bytes {
+                return Ok(json);
+            }
+            if self.items.pop().is_none() {
+                return Err(Error::InvalidInput);
+            }
+            self.truncated = true;
+            if self.items.is_empty() {
+                self.status = "budget-exceeded";
+            }
+        }
+    }
+}
+
+fn collect(
+    state: &Path,
+    cwd: &Path,
+    query: &str,
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<Report> {
+    if !state.is_absolute() {
+        return Ok(Report::empty("invalid-config"));
+    }
+    let config = Routes::load(state)?;
+    let project = match config.resolve(cwd) {
+        Ok(project) => project,
+        Err(status) => return Ok(Report::empty(status)),
+    };
+    // Use existing files only. Even a missing or older library must not be
+    // initialized or migrated by a session-start hook. Fail fast on contention.
+    let registry_lock = File::open(state.join("roots.lock"))?;
+    registry_lock
+        .try_lock_shared()
+        .map_err(|_| Error::Unstable)?;
+    let capture_lock = File::open(state.join("ingress.lock"))?;
+    capture_lock
+        .try_lock_shared()
+        .map_err(|_| Error::Unstable)?;
+    let db = Connection::open_with_flags(
+        state.join("memory.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    if db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?
+        != super::DATABASE_VERSION
+    {
+        return Err(Error::DatabaseIncompatible);
+    }
+    let vault = Vault::unconfigured(state.join("vault"), SystemKeys);
+    let store = Store { db, vault: &vault };
+    let mut shared: BTreeMap<&str, Vec<&Grant>> = BTreeMap::new();
+    let mut report = Report::empty("no-match");
+    // Check pins before searching. Whether an unapproved revision contains a
+    // query term must not affect warnings, ranking or the result budget.
+    let mut head = store
+        .db
+        .prepare("SELECT MAX(version) FROM revisions WHERE memory_id=?1 AND scope=?2")?;
+    for grant in &config.global {
+        if grant.project == project {
+            continue;
+        }
+        let version: Option<u64> = head.query_row(
+            [
+                &grant.memory_id,
+                &crate::model::project_scope(&grant.project),
+            ],
+            |row| row.get(0),
+        )?;
+        if version == Some(grant.version) {
+            shared.entry(&grant.project).or_default().push(grant);
+        } else {
+            report.warnings.insert("stale-version");
+        }
+    }
+    let sources = std::iter::once((project, Vec::new())).chain(shared);
+    for (owner, grants) in sources {
+        let global = owner != project;
+        let pins: Vec<_> = grants
+            .iter()
+            .map(|g| (g.memory_id.as_str(), g.version))
+            .collect();
+        let search = |terms| {
+            store.search_locked(
+                owner,
+                query,
+                global.then_some(pins.as_slice()),
+                max_items as i64 + 1,
+                terms,
+            )
+        };
+        let mut hits = search(false)?;
+        if hits.is_empty() {
+            hits = search(true)?;
+        }
+        for hit in hits {
+            if global
+                && !grants
+                    .iter()
+                    .any(|g| g.memory_id == hit.memory_id && g.version == hit.version)
+            {
+                report.warnings.insert("stale-version");
+                continue;
+            }
+            if report.items.len() == max_items {
+                report.truncated = true;
+                break;
+            }
+            let policy = ContextPolicy {
+                versions: &[hit.version],
+                bindings: &[],
+                require_clean: true,
+            };
+            let pack = store.context_locked(owner, &[hit.memory_id], policy, || {})?;
+            if let Some(item) = pack.items.into_iter().next() {
+                if item.body.len() > max_bytes {
+                    report.truncated = true;
+                    break;
+                }
+                report.items.push(Item {
+                    scope: if global { "global" } else { "project" },
+                    item,
+                });
+            } else {
+                // Never include other projects' paths, project labels, blocked
+                // IDs or snippets in a hook response.
+                report.warnings.insert("restricted");
+            }
+        }
+        if report.truncated {
+            break;
+        }
+    }
+    // A user may revoke a grant or remap the workspace during a lookup.
+    if config != Routes::load(state)? || config.resolve(cwd) != Ok(project) {
+        return Ok(Report::empty("unavailable"));
+    }
+    report.status = if !report.items.is_empty() {
+        "ok"
+    } else if report.truncated {
+        "budget-exceeded"
+    } else {
+        report.warnings.first().copied().unwrap_or("no-match")
+    };
+    Ok(report)
+}
+
+pub fn recall(
+    state: &Path,
+    cwd: &Path,
+    query: &str,
+    max_items: usize,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    if query.len() > 16384
+        || query.contains('\0')
+        || query.trim().is_empty()
+        || !(1..=32).contains(&max_items)
+        || !(1..=262144).contains(&max_bytes)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let report = match collect(state, cwd, query.trim(), max_items, max_bytes) {
+        Ok(report) => report,
+        Err(Error::Json(_) | Error::InvalidInput | Error::UnsafePath) => {
+            Report::empty("invalid-config")
+        }
+        Err(Error::CaptureNotClean) => Report::empty("capture-not-clean"),
+        Err(Error::StaleVersion | Error::Missing) => Report::empty("stale-version"),
+        Err(_) => Report::empty("unavailable"),
+    };
+    report.render(max_bytes)
+}
