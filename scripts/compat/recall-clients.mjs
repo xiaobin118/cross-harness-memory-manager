@@ -115,11 +115,11 @@ export async function probeClients(options) {
 }
 
 // Inspect only a synthetic project under an isolated Codex home.
-export async function inspectCodexHints({chm,state,project,prompt,enabled,expected}) {
+export async function inspectCodexHints({chm,state,project,prompt,enabled,expected,mode='--layered-codex'}) {
   return isolated('layered-codex', async ({env}) => {
     await checkProject(project);
     if (enabled) {
-      const config = hookConfig('codex',chm,state,'--layered-codex');
+      const config = hookConfig('codex',chm,state,mode);
       await writeFile(join(env.CODEX_HOME,'hooks.json'), JSON.stringify(config), {flag:'wx'});
     }
     const requests = [];

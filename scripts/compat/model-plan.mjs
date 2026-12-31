@@ -1,12 +1,9 @@
 // Fixed synthetic fixtures only. The Python child owns the offline model lifetime.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {sha256,withLocalModel} from './local-model.mjs';
 import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createInterface} from 'node:readline';
-import {fileURLToPath} from 'node:url';
 import {isolated} from './common.mjs';
 import {intentFixture} from './intent-fixture.mjs';
 import {createCodexSession} from '../../integrations/recall-clients/session.mjs';
@@ -143,12 +140,6 @@ export async function trial(chm,{state,pins},arm,prompt,ask,exec,selection=false
   return row;
 }
 
-async function sha256(path) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex');
-}
-
 async function run() {
   const selection = process.argv[5] === '--select';
   const [chm,exe,model] = process.argv.slice(2,5).map(p => resolve(p));
@@ -164,23 +155,7 @@ async function run() {
     const lab = await intentFixture(chm,paths,{details:{
       math:'上次练习使用 2×3 和 3×4 矩阵。',react:'项目使用 React。',
     }});
-    const previous = process.cwd();
-    const script = fileURLToPath(new URL('../utility/plan_server.py',import.meta.url));
-    const child = spawn(process.platform === 'win32' ? 'python' : 'python3',
-      ['-X','utf8','-B',script,exe,model],{env:paths.env,cwd:paths.dir,windowsHide:true,
-        stdio:['pipe','pipe','inherit']});
-    const closed = new Promise(resolve => child.once('close',resolve));
-    child.on('error',() => child.stdout.destroy());
-    child.stdin.on('error',() => child.stdout.destroy());
-    const lines = createInterface({input:child.stdout,crlfDelay:Infinity})[Symbol.asyncIterator]();
-    const next = async () => JSON.parse((await lines.next()).value);
-    const ask = async body => {
-      child.stdin.write(JSON.stringify(body)+'\n');
-      return next();
-    };
-    try {
-      assert.ok((await next()).ready);
-      process.chdir(paths.project);
+    await withLocalModel(paths,exe,model,async ask => {
       for (let repeat=1;repeat<=(selection ? 1 : 2);repeat++) {
         for (const [i,{id,prompt,expected}] of tasks.entries()) {
           const shift = (i+repeat-1)%arms.length;
@@ -191,11 +166,7 @@ async function run() {
           console.error('Completed '+rows.length+' trials');
         }
       }
-    } finally {
-      process.chdir(previous);
-      child.stdin.end();
-      assert.equal(await closed,0);
-    }
+    });
   });
   const {summarize} = await import('./plan-score.mjs');
   return {mode:selection ? 'select' : 'labels',platform:process.platform,node:process.version,model_sha256,server_sha256,

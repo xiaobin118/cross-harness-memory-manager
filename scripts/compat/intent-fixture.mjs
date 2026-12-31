@@ -4,6 +4,12 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {run} from './common.mjs';
 
+export const outcomeDetails = {
+  math:'上次练习：左矩阵 2×3，右矩阵 3×4。',
+  queue:'上次配置：额外重试 4 次，固定间隔 750 毫秒。',
+  react:'上次检查单：复现、测试、修复、测试。',
+};
+
 const notes = [
   ['math','已练习矩阵乘法','knowledge',['attention']],
   ['style','学习时偏好中文详解','preference',['attention','events']],

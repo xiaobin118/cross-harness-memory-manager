@@ -1,0 +1,49 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "codex": "0.153.4",
+  "provider": "loopback mock",
+  "synthetic": true,
+  "first_requests": [
+    {
+      "task": "lesson",
+      "hints": [
+        "math",
+        "style"
+      ],
+      "expanded": null
+    },
+    {
+      "task": "repair",
+      "hints": [
+        "react"
+      ],
+      "expanded": null
+    },
+    {
+      "task": "o01",
+      "hints": [
+        "math"
+      ],
+      "expanded": "math"
+    },
+    {
+      "task": "o05",
+      "hints": [
+        "queue"
+      ],
+      "expanded": "queue"
+    },
+    {
+      "task": "disabled",
+      "hints": [],
+      "expanded": null
+    },
+    {
+      "task": "o03",
+      "hints": [],
+      "expanded": null
+    }
+  ],
+  "model_task_success": null
+}
