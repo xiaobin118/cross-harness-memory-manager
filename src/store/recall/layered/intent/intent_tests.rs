@@ -5,6 +5,8 @@ fn avoid_negated_historical_quoted_and_unrelated_actions() {
     for query in [
         "不要修复 React Bug",
         "No need to fix React.",
+        "Fix React. Do not read past notes.",
+        "Debug React without my previous notes.",
         "Please do not recall anything. Explain self-attention.",
         "不要召回，教我自注意力",
         "本轮不使用历史信息，调试 React",
