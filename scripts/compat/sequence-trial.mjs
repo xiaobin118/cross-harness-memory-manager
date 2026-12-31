@@ -21,7 +21,7 @@ export async function cases() {
   return [...JSON.parse(raw),...old.map(t => ({...t,record:outcomeDetails.react,mode:'copy'}))];
 }
 
-async function pair(chm,{prompt,record},ask,reverse) {
+export async function pair(chm,{prompt,record},ask,reverse) {
   return isolated('checklist',async paths => {
     const {state,pins} = await intentFixture(chm,paths,{details:{react:record+' '}});
     const cwd = process.cwd();
