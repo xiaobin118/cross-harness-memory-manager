@@ -1,0 +1,55 @@
+{
+  "platform": "win32",
+  "version": "0.153.4",
+  "provider": "scripted loopback",
+  "model_task_success": null,
+  "threads": 1,
+  "requests": 9,
+  "rows": [
+    {
+      "name": "teach",
+      "added": [
+        "style",
+        "math"
+      ],
+      "hint_bytes": 724,
+      "tool": "expanded"
+    },
+    {
+      "name": "repeat",
+      "added": [],
+      "hint_bytes": 0,
+      "tool": null
+    },
+    {
+      "name": "switch",
+      "added": [
+        "react"
+      ],
+      "hint_bytes": 442,
+      "tool": "denied"
+    },
+    {
+      "name": "revoke",
+      "added": [
+        "style",
+        "math"
+      ],
+      "hint_bytes": 724,
+      "tool": "denied"
+    },
+    {
+      "name": "revoked",
+      "added": [
+        "style"
+      ],
+      "hint_bytes": 435,
+      "tool": null
+    }
+  ],
+  "compact": {
+    "prior_hint_retained": true,
+    "prior_tool_body_retained": false
+  },
+  "feedback_sessions": 0
+}

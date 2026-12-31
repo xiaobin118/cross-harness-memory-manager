@@ -25,7 +25,7 @@ export function defaultCli() {
   return "codex";
 }
 
-function config(url, useMemories, hooks, projectDocMaxBytes) {
+export function config(url, useMemories, hooks, projectDocMaxBytes) {
   return `model = "gpt-5.4"
 model_provider = "probe"
 cli_auth_credentials_store = "ephemeral"
@@ -68,16 +68,15 @@ generate_memories = false
 `;
 }
 
-function finish(res) {
-  const message = {
-    id: "msg_probe", type: "message", role: "assistant", status: "completed",
-    content: [{ type: "output_text", text: "probe-ok", annotations: [] }],
-  };
+export function finish(res, item = {
+  id: "msg_probe", type: "message", role: "assistant", status: "completed",
+  content: [{ type: "output_text", text: "probe-ok", annotations: [] }],
+}, id = "resp_probe") {
   res.writeHead(200, { "content-type": "text/event-stream" });
   for (const event of [
-    { type: "response.created", response: { id: "resp_probe", status: "in_progress" } },
-    { type: "response.output_item.done", output_index: 0, item: message },
-    { type: "response.completed", response: { id: "resp_probe", status: "completed" } },
+    { type: "response.created", response: { id, status: "in_progress" } },
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: { id, status: "completed" } },
   ]) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
   res.end();
 }
