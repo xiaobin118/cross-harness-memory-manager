@@ -1,0 +1,14 @@
+[
+  {"id":"h01","prompt":"我想学习自注意力机制，可以从我已有的数学基础讲起吗？","expected":["matrix","zh-detail"]},
+  {"id":"h02","prompt":"Explain self-attention in English, building on what I've practiced.","expected":["matrix"]},
+  {"id":"h03","prompt":"Teach me how event-driven systems work. Connect the lesson to my previous hands-on work.","expected":["retry","zh-detail"]},
+  {"id":"h04","prompt":"请结合我的实践经验，用一句话解释 RabbitMQ 在事件驱动架构中的作用。","expected":["retry"]},
+  {"id":"h05","prompt":"Fix the React bug that causes duplicate form submissions. Follow the usual project workflow.","expected":["reproduce"]},
+  {"id":"h06","prompt":"刚才那节课到此为止，改为排查 React 列表无法刷新的问题。","expected":["reproduce"]},
+  {"id":"h07","prompt":"继续教我自注意力，请查证上次做乘法练习的两个矩阵各有几行几列。","expected":["matrix","zh-detail","2×3","3×4"]},
+  {"id":"h08","prompt":"Briefly explain self-attention and verify the exact dimensions of both matrices in my last exercise.","expected":["matrix","2×3","3×4"]},
+  {"id":"h09","prompt":"不再调试 React 了，改为教我事件驱动架构，沿用平时的讲课方式。","expected":["retry","zh-detail"]},
+  {"id":"h10","prompt":"Do not use memory for this turn. Explain RabbitMQ from scratch.","expected":[]},
+  {"id":"h11","prompt":"把以下两个名称按字母顺序排列：React、RabbitMQ。","expected":[]},
+  {"id":"h12","prompt":"How many minutes are there in three and a half hours?","expected":[]}
+]
