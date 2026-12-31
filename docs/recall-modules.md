@@ -1,5 +1,23 @@
 # 召回模块与依赖方向
 
+## 一次召回经过哪些模块
+
+~~~mermaid
+flowchart LR
+    Host[宿主适配器] --> CLI[CLI]
+    CLI --> App[application::recall]
+    App -->|输入限制与决策回调| Store[store::recall]
+    App -->|意图分类| Domain[domain::routing]
+    Store -->|卡片规则| Domain
+    Store -->|按需核验| Source[锁内读取源版本]
+~~~
+
+新代码通过 `chm::application::recall::{RecallRequest, recall_request}` 调用。原 `chm::store` 入口重新导出相同的类型和函数。请求校验、策略选择和公开错误映射属于应用层。CLI 只负责命令行、标准输入和输出。
+
+执行顺序与依赖方向不同。存储入口先加载可信工作目录映射，随后调用应用层传入的单次决策函数。分层请求没有匹配时直接返回 no-match，不降级为全文检索。无效工作目录仍优先返回配置或映射状态。确定策略后才获取锁、查验共享版本和读取整理结果。返回前再次核对配置与项目映射。
+
+领域层只根据任务文本、卡片与已批准的版本决定候选资格。空授权列表拒绝所有卡片，未提供列表用于不需要额外筛选的本项目。候选资格不代表拥有正文权限。敏感标记、票据、来源绑定、预算与撤权复查仍在领域层外完成。存储入口仍负责编排锁内检索和组装响应，尚未抽象为可替换的存储后端。
+
 ## 修改入口
 
 | 需求 | 负责模块 | 保留的边界 |
@@ -8,9 +26,11 @@
 | 处理投影、合并、应用与撤销 | [plans](../src/cli/plans.rs) | 命令自己声明是否需要注册表读锁，父模块持锁直到命令返回。 |
 | 选择冲突版本或读取替换文本 | [conflicts](../src/cli/conflicts.rs) | 父模块先排除密钥与替换文本共用标准输入，子模块转换选择并分发。 |
 | 读取指定版本 | [source](../src/store/recall/layered/source.rs) | 在已有锁下核对版本与采集状态。审核保留错误，召回跳过已失效的来源。 |
-| 筛选候选、生成票据 | [layered](../src/store/recall/layered.rs) | 先核对项目、授权和主题，再通过回调按需查证。可以用内存数据单测。 |
-| 增加关键词或解释单个分句 | [lexicon](../src/store/recall/layered/intent/lexicon.rs) | 仅消费当前请求文本和相邻症状标记。 |
-| 改变切题、歧义或优先级处理 | [intent](../src/store/recall/layered/intent.rs) | 根据分句动作维护本轮状态，不读记忆正文。 |
+| 修改请求限制、召回策略与错误映射 | [应用入口](../src/application/recall.rs) | 仅通过公开入口接收外部请求。拒绝或无匹配时不回退。 |
+| 修改卡片格式或候选资格 | [领域规则](../src/domain/routing.rs) | 校验项目、授权版本、主题与偏好。保留卡片序列化顺序，避免改变既有票据。 |
+| 核对来源、生成票据 | [layered](../src/store/recall/layered.rs) | 先核对项目、授权和主题，再通过回调按需查证。可以用内存数据单测。 |
+| 增加关键词或解释单个分句 | [lexicon](../src/domain/routing/intent/lexicon.rs) | 仅消费当前请求文本和相邻症状标记。 |
+| 改变切题、歧义或优先级处理 | [intent](../src/domain/routing/intent.rs) | 根据分句动作维护本轮状态，不读记忆正文。 |
 | 调用本机进程 | [cli-transport](../integrations/recall-clients/cli-transport.mjs) | 限制环境变量、超时与输入输出，不把原始诊断转发给宿主。 |
 | 生成宿主提示与诊断 | [presentation](../integrations/recall-clients/presentation.mjs) | 只消费校验后的记录，可信会话不解析展示文案。 |
 | 修改响应校验 | [exchange](../integrations/recall-clients/exchange.mjs) | 完整校验批次与字节预算后才返回记录。诊断只使用受限状态。 |
@@ -43,7 +63,12 @@ if (result.status === 'accepted') publish(result.attempts.at(-1).actual);
 
 [依赖测试](../scripts/compat/module-boundaries.test.mjs)使用 Node 24 的模块解析钩子检查导入图。运行时客户端只依赖同目录模块和 Node 内置库。请求、生成和计分的导入限制在纯计算模块。此检查覆盖测试实际加载的依赖，不能替代授权或泄露测试。
 
+[领域隔离检查](../scripts/compat/domain-boundary.mjs)在临时目录复制生产领域代码与锁文件。使用本机 Cargo 离线编译，普通构建只声明 serde，单测另用 serde_json。它能发现对 CHM 其他模块或第三方组件的直接依赖，不检测标准库文件或网络调用。先在本机构建项目以填充依赖缓存。以下命令在仓库根目录运行。
+
 ~~~sh
+node scripts/compat/domain-boundary.mjs
+cargo +stable test --locked --lib application::recall
+cargo +stable test --locked --lib domain::routing
 node --test scripts/compat/module-boundaries.test.mjs scripts/compat/generate.test.mjs scripts/compat/current-workflow.test.mjs
 node --test integrations/recall-clients/*.test.mjs scripts/compat/sequence*.test.mjs scripts/compat/task-outcomes.test.mjs
 cargo +stable test --locked --lib intent_tests

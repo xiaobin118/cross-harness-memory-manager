@@ -122,7 +122,7 @@ Set-Location ..
 
 验收时检查 DSH 文件经 rename 更新后两个 ID 不变、版本递增，跨项目同名文件保持隔离。比较桌面与 CLI 的版本和正文，确认 Codex 只显示受限元数据。对照[合成样本记录](docs/windows-wsl-sources.json)时只比较行为，新目录会生成不同 ID。
 
-涉及召回模块时，参照[模块职责与依赖检查](docs/recall-modules.md)。在仓库根目录用 Node 24 运行 `node --test scripts/compat/module-boundaries.test.mjs`，并对改动的命令、会话或任务执行对应回归。
+涉及召回模块时，参照[模块职责与依赖检查](docs/recall-modules.md)。在仓库根目录用 Node 24 运行 `node --test scripts/compat/module-boundaries.test.mjs`。领域规则改动另运行 `node scripts/compat/domain-boundary.mjs`，并对改动的命令、会话或任务执行对应回归。
 
 ## 5. 交付和下次交接
 
