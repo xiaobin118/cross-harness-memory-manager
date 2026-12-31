@@ -35,11 +35,17 @@ node integrations/recall-clients/configure.mjs codex /absolute/path/to/chm /abso
 
 [交换结果](sequence-swap-windows.json)中，原文组通过 1/4 对，步骤组通过 3/4 对。按单次交付分别为 4/8 和 7/8。s03 使用 s01 的记录时，两组都漏掉修复后的最后一次测试。这个实验复用了四道原题，不能与前表相加。
 
+## 交付前校验实验
+
+仅在交换实验中追加 `--verify-copy`。这些任务明确要求照录，校验器比较已授权的步骤与模型交付物。首次正常返回 JSON 且内容不符时，只重试一次。重试保留用户问题和原有材料，补充逐项核对要求和材料中的动作数。不会读取评分答案、重开正文、执行动作或直接用参考值替换模型输出。超时、未完成或不可解析的响应保留为失败。钩子没有替宿主发起模型调用。
+
+[Windows 逐次结果](sequence-verified-windows.json)使用同一模型重新运行，首次回答与[原交换记录](sequence-swap-windows.json)逐项相同。s03-s01 首次漏掉末次测试，重试补齐。步骤组从 7/8 到 8/8，成对通过从 3/4 到 4/4。模型调用从 8 到 9 次，总 token 从 1535 到 1742，正文读取保持 8 次。原文对照组仍为 4/8。该题已用于设计校验，结果仅作回归。提示和本轮覆盖类请求没有照录约束，不能据此推断其改善。
+
 ## 宿主与复验
 
 [五个 Windows Codex 0.153.4 会话](sequence-codex-windows.json)分别验证三次有序交付、一次仅提示和一次不注入。回环服务只核对实际首轮请求，不参与模型评分。Linux 在 Ubuntu WSL2 验收路由和读取，未验证独立 Linux Codex。
 
-使用 Rust stable 与 Node 24。Windows 将可执行路径换为 target/debug/chm.exe。后三项分别需要已安装的 Codex 和[原有本地模型环境](task-outcomes.md)，SERVER 和 MODEL 使用已核验文件的绝对路径。
+使用 Rust stable 与 Node 24。Windows 将可执行路径换为 target/debug/chm.exe。宿主探针需要已安装的 Codex，后三条推理命令需要[原有本地模型环境](task-outcomes.md)，SERVER 和 MODEL 使用已核验文件的绝对路径。
 
 ~~~sh
 cargo +stable build --locked
@@ -48,4 +54,5 @@ node scripts/compat/sequence-trial.mjs target/debug/chm --audit
 node scripts/compat/sequence-codex.mjs target/debug/chm
 node scripts/compat/sequence-trial.mjs target/debug/chm SERVER MODEL
 node scripts/compat/sequence-swap.mjs target/debug/chm SERVER MODEL
+node scripts/compat/sequence-swap.mjs target/debug/chm SERVER MODEL --verify-copy
 ~~~
