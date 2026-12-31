@@ -6,6 +6,8 @@ mod event;
 mod load_status;
 mod materialize;
 mod query;
+mod sidebar;
+pub use sidebar::empty_projects;
 pub(crate) mod recall;
 pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextPolicy, ContextWarning};

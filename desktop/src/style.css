@@ -70,6 +70,8 @@ aside {
 }
 .nav-body { overflow: auto; flex: 1; padding: 4px 12px; }
 .eyebrow { color: var(--quiet); font-size: 12px; margin: 30px 10px 8px; }
+.project-heading { display: flex; align-items: center; justify-content: space-between; }
+.project-heading .ant-btn { font-size: 12px; color: var(--secondary); }
 .nav-body .ant-menu.ant-menu-root { border: none; background: transparent; }
 .nav-body .ant-menu .ant-menu-item { padding-inline: 11px; }
 .nav-body .ant-menu-item-selected { font-weight: 500; }

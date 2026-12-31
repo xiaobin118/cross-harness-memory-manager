@@ -21,7 +21,11 @@ pub(super) enum Root {
         #[arg(long)]
         path: PathBuf,
     },
-    List,
+    List {
+        /// Include confirmed empty project names in JSON for sidebar filtering.
+        #[arg(long)]
+        empty_projects: bool,
+    },
 }
 
 fn print_root(root: &RegisteredRoot) {
@@ -61,9 +65,19 @@ impl Cli {
                     print_root(&root);
                 }
             }
-            Root::List => {
+            Root::List { empty_projects } => {
                 let registry = registry::list(&self.state_dir)?;
-                if self.json {
+                if *empty_projects && self.json {
+                    // The registry remains usable if a busy or older library
+                    // cannot prove which projects are empty.
+                    let empty = chm::store::empty_projects(&self.state_dir, &registry.roots)
+                        .unwrap_or_default();
+                    println!(
+                        "{}",
+                        json!({"schema_version": SCHEMA_VERSION,
+                        "roots":registry.roots,"empty_projects":empty})
+                    );
+                } else if self.json {
                     println!("{}", serde_json::to_string(&registry)?);
                 } else {
                     for root in &registry.roots {

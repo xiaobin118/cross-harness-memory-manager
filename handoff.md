@@ -6,7 +6,13 @@
 
 新会话先读[初始化指南](INITIALIZE.md)，再按[开发流程](Process.md)核对分支、已有实现和搭档的修改。
 
-## 最新进展 · 召回领域规则与应用入口
+## 最新进展 · 桌面侧栏隐藏已扫描的空项目
+
+基于 `5107d56`。桌面通过 `root list --empty-projects` 一次获取项目汇总，所有根都扫描正常且当前无记录或正文为空白时默认隐藏。提供「显示空项目」和全空恢复入口，原始登记、授权和记忆不变。旧 Linux CLI 缺少参数时回退到普通列表。见[桌面说明](desktop/README.md)。Claude 适配器现阶段只采集 shared.md，远端项目为空的实际原因未确认。
+
+Windows 及 Ubuntu WSL2 各通过 40 项召回集成测试。Windows 桌面桥接 5 项通过，Edge Playwright 14 项通过，含真实 WSL 来源、侧栏切换及恢复、Codex 受限条目。未配置本地语义模型，跳过一项。仅使用本机合成目录，未操作远端用户数据。
+
+## 上一轮 · 召回领域规则与应用入口
 
 基于 `352e424`。三路并行重构集成于 `338d2e1`。意图、卡片结构与候选筛选迁至 [domain::routing](src/domain/routing.rs)，[application::recall](src/application/recall.rs) 负责输入限制、规划与公开错误映射。CLI 使用新入口，原 store 入口保留。项目映射成功后才执行一次规划，分层无匹配时不查询存储或降级全文。注册锁、版本查证、票据、撤权复查和结果序列化仍由存储侧承担。见[模块依赖](docs/recall-modules.md)。
 

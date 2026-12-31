@@ -62,7 +62,10 @@ pub enum Engine {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
-    Roots {},
+    Roots {
+        #[serde(default)]
+        summary: bool,
+    },
     WslList {},
     WslDiscover {
         location: WslLocation,
@@ -152,7 +155,13 @@ impl Request {
         }
         let scope = |s: &str| format!("--project={s}");
         Ok(match self {
-            Roots {} => vec!["root".into(), "list".into()],
+            Roots { summary } => {
+                let mut args = vec!["root".into(), "list".into()];
+                if *summary {
+                    args.push("--empty-projects".into());
+                }
+                args
+            }
             WslList {} => vec!["wsl-list".into()],
             InitSystemKey {} => vec!["init-system-key".into()],
             WslDiscover { location } => {
@@ -384,7 +393,7 @@ impl Library {
         }
         if !ok {
             if guest.is_some()
-                && matches!(request, Request::Roots {})
+                && matches!(request, Request::Roots { .. })
                 && json["error"] == "root-unavailable"
             {
                 return Err("wsl-state-unavailable".into());

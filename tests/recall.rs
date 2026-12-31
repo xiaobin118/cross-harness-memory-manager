@@ -318,3 +318,31 @@ fn blocked_source_never_returns_the_old_search_hit_or_path() {
     assert!(!blocked.to_string().contains("internal text"));
     assert!(!blocked.to_string().contains("topics"));
 }
+
+#[test]
+fn sidebar_requires_clean_roots_and_keeps_nonempty_or_unavailable_projects() {
+    let lab = Lab::new();
+    let summary = || lab.run(&["root", "list", "--empty-projects"]);
+    assert_eq!(summary()["empty_projects"], json!([]));
+    assert!(!lab.state.join("memory.sqlite3").exists());
+    lab.put("topics/note.md", "ordinary content");
+    lab.put("foreign/blank.md", " \n\t　");
+    lab.run(&["scan", "--project", "demo"]);
+    lab.run(&["scan", "--project", "other"]);
+    assert_eq!(summary()["empty_projects"], json!(["other"]));
+    lab.run(&["scan", "--project", "demo"]);
+    assert_eq!(summary()["empty_projects"], json!(["other"]));
+    assert_eq!(summary()["roots"], lab.run(&["root", "list"])["roots"]);
+    lab.put("foreign/blank.md", "now readable");
+    lab.run(&["scan", "--project", "other"]);
+    assert_eq!(summary()["empty_projects"], json!([]));
+    lab.run(&["scan", "--project", "prefs"]);
+    assert_eq!(summary()["empty_projects"], json!(["prefs"]));
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(lab.state.join("ingress.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    assert_eq!(summary()["empty_projects"], json!([]));
+}

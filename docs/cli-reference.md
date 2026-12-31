@@ -16,6 +16,8 @@
 
 ## 本地扫描和检索
 
+桌面侧栏用 `chm --state-dir STATE --json memory root list --empty-projects` 在完整 roots 列表外获得可隐藏的项目名数组 `empty_projects`。只有项目的全部根目录扫描正常且当前无内容，才会列入。查询不解密快照。忙碌、旧版或无法读取的库返回空数组，避免误隐藏。原 `root list` 输出不变。
+
 不清楚目录位置时，先运行 `chm --json memory discover`。按[自动发现与 Agent 管理](environment-discovery.md)选择候选 ID 并交给 `memory agent manage`，也可以使用下方的手动登记方式。
 
 将 `ROOT` 和 `STATE` 换成相互独立的临时目录。在 `ROOT` 中写一个普通 UTF-8 文件 `topic.md`，正文包含 `orchard`。从 `scan` 的 `items[0].memory_id` 取值作为 `MEM`。

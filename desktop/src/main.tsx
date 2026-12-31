@@ -39,6 +39,8 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
   const [connecting, setConnecting] = useState(connect);
   const [compact, setCompact] = useState(false);
   const [roots, setRoots] = useState<Root[]>();
+  const [emptyProjects, setEmptyProjects] = useState<Set<string>>(new Set());
+  const [showEmpty, setShowEmpty] = useState(false);
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState<Page>("memories");
   const [fatal, setFatal] = useState("");
@@ -46,7 +48,8 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
   const [refresh, setRefresh] = useState(0);
   const [epoch, setEpoch] = useState(0);
   const [notice, setNotice] = useState<{ type: "success" | "warning" | "error"; text: string }>();
-  const projects = [...new Set(roots?.map(root => root.project))];
+  const allProjects = [...new Set(roots?.map(root => root.project))];
+  const projects = showEmpty ? allProjects : allProjects.filter(name => !emptyProjects.has(name));
   const project = projects.includes(selected) ? selected : projects[0];
   const local = roots?.filter(root => root.project === project) ?? [];
 
@@ -54,10 +57,15 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
     let active = true;
     setFatal("");
     setBusy(true);
-    call("roots", {}).then(result => {
+    // A separately installed Linux CLI may predate the optional summary.
+    call("roots", { summary: true }).catch(error => {
+      if (error !== "invalid-arguments") throw error;
+      return call("roots", {});
+    }).then(result => {
       if (active) {
         setOverview(undefined);
         setRoots(result.roots);
+        setEmptyProjects(new Set(result.empty_projects ?? []));
         setEpoch(n => n + 1);
       }
     }).catch(error => {
@@ -71,11 +79,11 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
   useEffect(() => {
     let active = true;
     setFailure("");
-    if (project) loadProject(call, project).then(data => {
+    if (project && !fatal) loadProject(call, project).then(data => {
       if (active) setOverview(data);
     }).catch(error => { if (active) setFailure(explain(error)); });
     return () => { active = false; };
-  }, [call, project, epoch]);
+  }, [call, project, epoch, fatal]);
 
   const data = overview?.project === project && !fatal ? overview : undefined;
   const conflicts = data?.entries.filter(entry => entry.reasons.includes("open-conflict")) ?? [];
@@ -87,12 +95,12 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
     setNotice(undefined);
     try {
       const { items, gaps } = await call("scan", { project });
+      setRefresh(n => n + 1);
       setNotice(gaps.length
         ? { type: "warning", text: "扫描完成，采集记录存在缺口。请检查根目录状态。" }
         : { type: "success", text: "扫描完成，处理了 " + items.length + " 条记录。" });
     } catch (error) {
       setNotice({ type: "error", text: "扫描失败 · " + explain(error) });
-    } finally {
       setOverview(undefined);
       setEpoch(n => n + 1);
       setBusy(false);
@@ -108,8 +116,18 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
             key, icon: value.icon, disabled: !project || busy,
             label: key === "conflicts" && conflicts.length ? value.label + " · " + conflicts.length : value.label,
           }))} />
-        <div className="eyebrow">项目</div>
-        <Tree blockNode showIcon disabled={busy} selectedKeys={project ? [project] : []}
+        <div className="eyebrow project-heading">
+          <span>项目</span>
+          {emptyProjects.size > 0 && <Button type="text" size="small" disabled={busy}
+            aria-pressed={showEmpty} onClick={() => {
+              setSelected(project && (!showEmpty || !emptyProjects.has(project)) ? project : "");
+              setShowEmpty(!showEmpty);
+              setNotice(undefined);
+            }}>
+            {showEmpty ? "隐藏空项目" : "显示空项目"} · {emptyProjects.size}
+          </Button>}
+        </div>
+        {projects.length > 0 && <Tree blockNode showIcon disabled={busy} selectedKeys={project ? [project] : []}
           treeData={projects.map(key => ({
             key, title: <span title={key}>{key}</span>, icon: project === key ? <FolderOpen/> : <FolderClosed/>,
           }))}
@@ -118,7 +136,7 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
               setSelected(String(keys[0]));
               setNotice(undefined);
             }
-          }}/>
+          }}/>}
       </div>
       <div className="state">
         {windows && !wsl && <Button className="connect-wsl" type="text" icon={<Terminal/>}
@@ -162,6 +180,11 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
           closable={{ onClose: () => setNotice(undefined) }}/>}
         {fatal || failure ? <Alert type="error" showIcon title="读取状态目录失败" description={fatal || failure}
           action={<Button onClick={reload}>重试</Button>} />
+          : roots && !project && emptyProjects.size > 0 ? <div className="center">
+            <Empty description="已扫描的项目暂无记忆">
+              <Button disabled={busy} onClick={() => setShowEmpty(true)}>查看空项目并重新扫描</Button>
+            </Empty>
+          </div>
           : roots && !project ? <div className="center"><Empty description="空库 · 尚未登记根目录">
             {windows && !wsl ? "从侧栏接入 WSL 来源，也可以用 CLI 登记本地根目录。" : "使用 CLI 登记根目录后刷新，或切换到已有的状态目录。"}
           </Empty></div>
@@ -175,7 +198,7 @@ function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
               finish={(text, error = false) => {
                 setOverview(undefined);
                 setNotice({ text, type: error ? "error" : "success" });
-                setEpoch(n => n + 1);
+                setRefresh(n => n + 1);
               }} />}
       </section>
     </main>

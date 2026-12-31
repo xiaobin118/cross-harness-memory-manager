@@ -109,7 +109,7 @@ export interface WslInventory {
 
 // Each entry describes the arguments and JSON payload of one Rust request.
 interface Commands {
-  roots: [object, { roots: Root[] }];
+  roots: [{ summary?: boolean }, { roots: Root[]; empty_projects?: string[] }];
   wslList: [object, { distributions: string[] }];
   wslDiscover: [{ location: WslLocation }, { discovery: WslInventory; configured: boolean }];
   initSystemKey: [object, { initialized: boolean }];

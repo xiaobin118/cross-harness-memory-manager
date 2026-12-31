@@ -235,7 +235,7 @@ impl<'a, K> Store<'a, K> {
     }
 }
 
-fn existing_lock(state: &Path, name: &str) -> Result<File> {
+pub(super) fn existing_lock(state: &Path, name: &str) -> Result<File> {
     let path = state.join(name);
     if !check_components(&path)? || !path.is_file() {
         return Err(Error::RootUnavailable);
