@@ -206,6 +206,114 @@ fn owner_inactivity_also_stops_expansion_after_disclosure() {
 }
 
 #[test]
+fn all_card_kinds_share_the_owner_window_and_pinning_cannot_restore_a_revoked_grant() {
+    let lab = Lab::new();
+    // Keep the same owner, topic and user attribution to isolate card kind.
+    let notes = [
+        ("knowledge", "矩阵乘法"),
+        ("preference", "中文详解"),
+        ("experience", "向量点积"),
+        ("progress", "上次学到注意力权重"),
+        ("background", "学过线性代数"),
+    ];
+    for (kind, hint) in notes {
+        lab.put(&format!("topics/{kind}.md"), &format!("{kind} {hint}"));
+    }
+    lab.run(&["scan"]);
+    let cards = notes.map(|(kind, hint)| {
+        let mut item = card(&lab, "demo", kind, "attention", hint);
+        item["kind"] = json!(kind);
+        item
+    });
+    let grants = cards
+        .each_ref()
+        .map(|c| json!({"project":"demo","memory_id":c["memory_id"],"version":1}));
+    let policy = json!([{"project":"demo","forget_after_days":7}]);
+    configure(&lab, json!(cards), json!(grants), policy.clone());
+    let curate = || lab.run(&["agent", "curate", "--project", "demo"])["curation"].clone();
+    let edit = |change: &str| {
+        lab.run(&[
+            "agent",
+            "policy",
+            "--project",
+            "demo",
+            "--expected",
+            curate()["policy_token"].as_str().unwrap(),
+            "--edit",
+            change,
+        ]);
+    };
+
+    age::revisions(&lab.state, 6);
+    let shared = suggest(&lab, "other", LEARN);
+    let items = shared["items"].as_array().unwrap();
+    assert_eq!(items.len(), cards.len());
+    for c in &cards {
+        assert!(items.iter().any(|i| i["scope"] == "global"
+            && i["memory_id"] == c["memory_id"]
+            && i["kind"] == c["kind"]));
+    }
+    age::revisions(&lab.state, 7);
+    let sleeping = curate();
+    let rows = sleeping["items"].as_array().unwrap();
+    assert_eq!(rows.len(), cards.len());
+    assert!(
+        rows.iter()
+            .all(|r| r["inactive_days"] == 7 && r["dormant"] == true)
+    );
+    for dir in ["work", "other"] {
+        assert_eq!(suggest(&lab, dir, LEARN)["status"], "no-match");
+    }
+    for item in items {
+        hidden(
+            expand(&lab, "other", item["ticket"].as_str().unwrap()),
+            item,
+        );
+    }
+
+    // Relaxing the window restores the same approved versions without a scan.
+    edit("8");
+    assert_eq!(suggest(&lab, "other", LEARN), shared);
+    for item in items {
+        let body = expand(&lab, "other", item["ticket"].as_str().unwrap());
+        assert_eq!(body["items"][0]["memory_id"], item["memory_id"]);
+        assert_eq!(body["items"][0]["version"], 1);
+        let kind = item["kind"].as_str().unwrap();
+        let hint = item["hint"].as_str().unwrap();
+        assert_eq!(body["items"][0]["body"], format!("{kind} {hint}"));
+    }
+
+    configure(&lab, json!(cards), json!([]), policy);
+    assert_eq!(curate()["items"], sleeping["items"]);
+    for item in items {
+        let id = item["memory_id"].as_str().unwrap();
+        edit(&format!("pin:{id}@1"));
+        let local = suggest(&lab, "work", LEARN);
+        assert!(
+            local["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["memory_id"] == id)
+        );
+        hidden(suggest(&lab, "other", LEARN), item);
+        hidden(
+            expand(&lab, "other", item["ticket"].as_str().unwrap()),
+            item,
+        );
+    }
+    let pinned = curate();
+    assert_eq!(pinned["pin_count"], cards.len());
+    assert!(
+        pinned["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| { r["pinned"] == true && r["dormant"] == false && r["tool_sessions"] == 0 })
+    );
+}
+
+#[test]
 fn dirty_capture_and_sealed_head_cannot_disclose_card_metadata() {
     let (lab, mut math) = fixture();
     let first = suggest(&lab, "work", LEARN);
