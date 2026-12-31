@@ -143,41 +143,20 @@ await isolated('layered', async ({dir, project, env}) => {
       // Optional, isolated Codex CLI. Compare exactly what the real client
       // sends to a loopback stub, without using a provider or a personal home.
       if (process.argv.includes('--codex')) {
-        const {checkProject} = await import('./recall-clients.mjs');
-        const {codexSession,defaultCli} = await import('./codex.mjs');
-        const {hookConfig} = await import('../../integrations/recall-clients/configure.mjs');
+        const {inspectCodexHints} = await import('./recall-clients.mjs');
         await mkdir(join(project,'.git'));
         for (const enabled of [false,true]) {
           for (const [prompt,expected] of tasks) {
-            await isolated('layered-codex', async ({env}) => {
-              await checkProject(project);
-              if (enabled) {
-                const config = hookConfig('codex',chm,state,'--layered-codex');
-                await writeFile(join(env.CODEX_HOME,'hooks.json'), JSON.stringify(config), {flag:'wx'});
-              }
-              const requests = [];
-              const session = await codexSession({
-                cli:defaultCli(), project, env, prompt, hooks:true, enabled:false,
-                args:enabled ? ['--dangerously-bypass-hook-trust'] : [],
-              }, request => requests.push(request));
-              assert.equal(requests.length,1);
-              const {input} = requests[0];
-              const texts = role => input.filter(m => m.role === role)
-                .flatMap(m => typeof m.content === 'string' ? [m.content] : m.content.map(c => c.text ?? ''));
-              assert.ok(texts('user').includes(prompt));
-              const context = JSON.stringify(requests[0]);
-              checkScope(context);
-              assert.doesNotMatch(context,/mathfixture|stylefixture|engineeringfixture|paperfixture|安装插件/);
-              const blocks = texts('developer').filter(t => t.includes('CHM recall.'));
-              const want = enabled ? expected : [];
-              assert.equal(blocks.length, Number(want.length > 0));
-              const items = blocks.length ? JSON.parse(blocks[0].split('\n')
-                .find(line => line.startsWith('{"items":'))).items : [];
-              const reference = enabled ? hooks.runLayeredHook(event(prompt),chm,state) : {};
-              assert.deepEqual(items, want.length ? unpack(reference.hookSpecificOutput.additionalContext) : []);
-              for (const [name,id] of Object.entries(ids)) assert.equal(context.includes(id),want.includes(name));
-              sessions.push({version:session.version, enabled, prompt, verified_hints:want});
+            const want = enabled ? expected : [];
+            const {version,items,context} = await inspectCodexHints({
+              chm,state,project,prompt,enabled,expected:want,
             });
+            checkScope(context);
+            assert.doesNotMatch(context,/mathfixture|stylefixture|engineeringfixture|paperfixture|安装插件/);
+            const reference = enabled ? hooks.runLayeredHook(event(prompt),chm,state) : {};
+            assert.deepEqual(items, want.length ? unpack(reference.hookSpecificOutput.additionalContext) : []);
+            for (const [name,id] of Object.entries(ids)) assert.equal(context.includes(id),want.includes(name));
+            sessions.push({version, enabled, prompt, verified_hints:want});
           }
         }
       }

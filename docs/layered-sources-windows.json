@@ -1,0 +1,64 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "provider": "loopback mock",
+  "synthetic": true,
+  "dsh": "0.1.0-rc.8",
+  "mnemon": "0.2.12",
+  "native_writes": 2,
+  "stable_ids": true,
+  "fixtures": [
+    "claude/shared.md",
+    "codex/MEMORY.md"
+  ],
+  "requests": [
+    {
+      "stage": "approved-v1",
+      "codex": "0.153.4",
+      "verified": [
+        [
+          "dsh",
+          1
+        ],
+        [
+          "claude",
+          1
+        ]
+      ]
+    },
+    {
+      "stage": "awaiting-review",
+      "codex": "0.153.4",
+      "verified": [
+        [
+          "claude",
+          1
+        ]
+      ]
+    },
+    {
+      "stage": "approved-v2",
+      "codex": "0.153.4",
+      "verified": [
+        [
+          "dsh",
+          2
+        ],
+        [
+          "claude",
+          1
+        ]
+      ]
+    },
+    {
+      "stage": "removed",
+      "codex": "0.153.4",
+      "verified": []
+    }
+  ],
+  "client_reads": [
+    1,
+    2
+  ],
+  "stored_evidence": 0
+}

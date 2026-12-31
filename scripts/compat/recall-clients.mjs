@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 // Run only from the isolated shared-recall lab. Each host gets an empty
 // home and a fresh process. Only the synthetic project and STATE are shared.
 import {existsSync} from 'node:fs';
@@ -20,7 +21,7 @@ function claudeCli() {
   return {exe, bash:join(git,'../bin/bash.exe')};
 }
 
-export async function checkProject(cwd) {
+async function checkProject(cwd) {
   checkAncestors(cwd);
   const system = process.platform === 'win32'
     ? join(process.env.ProgramData || 'C:\\ProgramData','OpenAI','Codex')
@@ -111,4 +112,32 @@ export async function probeClients(options) {
       || query.includes(expected.memory_id)) throw Error('bad probe input');
   await checkHost();
   return {claude:await probe('claude',options), codex:await probe('codex',options)};
+}
+
+// Inspect only a synthetic project under an isolated Codex home.
+export async function inspectCodexHints({chm,state,project,prompt,enabled,expected}) {
+  return isolated('layered-codex', async ({env}) => {
+    await checkProject(project);
+    if (enabled) {
+      const config = hookConfig('codex',chm,state,'--layered-codex');
+      await writeFile(join(env.CODEX_HOME,'hooks.json'), JSON.stringify(config), {flag:'wx'});
+    }
+    const requests = [];
+    const session = await codexSession({
+      cli:defaultCli(), project, env, prompt, hooks:true, enabled:false,
+      args:enabled ? ['--dangerously-bypass-hook-trust'] : [],
+    }, request => requests.push(request));
+    assert.equal(requests.length,1);
+    const {input} = requests[0];
+    const texts = role => input.filter(m => m.role === role)
+      .flatMap(m => typeof m.content === 'string' ? [m.content] : m.content.map(c => c.text ?? ''));
+    assert.ok(texts('user').includes(prompt));
+    const context = JSON.stringify(requests[0]);
+    const blocks = texts('developer').filter(t => t.includes('CHM recall.'));
+
+    assert.equal(blocks.length, Number(expected.length > 0));
+    const items = blocks.length ? JSON.parse(blocks[0].split('\n')
+      .find(line => line.startsWith('{"items":'))).items : [];
+    return {version:session.version,items,context};
+  });
 }

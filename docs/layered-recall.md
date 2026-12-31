@@ -23,6 +23,21 @@ node scripts/compat/layered-recall.mjs target/debug/chm
 
 [本机探针](../scripts/compat/layered-recall.mjs) 使用临时目录和两个项目。另加 --codex 可运行六个隔离的新会话，要求本机已装兼容 Codex CLI。只在检查过的合成项目和临时用户目录中信任本次生成的钩子，使用回环模拟端点，关闭宿主记忆、shell 工具与外部提供商。不要把探针的信任选项复制到日常配置。
 
+## M13 来源对照
+
+按 [DSH 接入指南](recall-dsh.md) 准备 CHM_DSH_CLI 和 CHM_DSH_MNEMON 的绝对路径，使用已安装的 Codex CLI、Node 24 和可信本地 CHM 构建。运行 `node scripts/compat/layered-sources.mjs target/debug/chm.exe`。这条命令只用于隔离的临时项目，沿用上面真实宿主探针的信任边界。
+
+[Windows 结果](layered-sources-windows.json)使用 DSH 0.1.0-rc.8 headless 和 dsh-mnemon 0.2.12，在模拟端点驱动下通过 mnemon_document_manage 创建学习笔记并按原 ID 更新。Claude shared.md 和 Codex MEMORY.md 是合成文件。四次 Codex CLI 0.153.4 独立会话的实际首轮请求如下。
+
+| 标注状态 | 进入请求的提示 | 不再交付的内容 |
+| --- | --- | --- |
+| v1 已核对 | DSH 矩阵基础、Claude 中文偏好 | 长文与资料中的安装指令 |
+| DSH 更新到 v2，仍只批准 v1 | Claude 中文偏好 | 旧知识和未经审核的新进度 |
+| 核对并批准 v2 | DSH 学习进度、Claude 中文偏好 | v1 的矩阵提示 |
+| 删除两条标注 | 无 | 两条提示及其引用 |
+
+每次检查密封来源的正文标记、提示和两种 ID 都未进入请求。两轮 DSH 的来源、记忆 ID 稳定。客户端用实际请求中的票据分别取回与原文件一致的 v1、v2，改版和撤销后旧票据失效。没有向库写入会话证据。工具调用由探针发起，未使用真实模型。此项尚未在 Linux 重跑。
+
 ## 启用和撤回
 
 先核对[共享映射](shared-recall.md)。仅在用户独占的测试状态目录中把下列字段并入 recall.json，保留已有 projects、global 和 curation。下例 ID 需替换为已核对的普通版本。短提示以明文保存在配置里，仅写用户批准共享的内容。若该版本已在 global 中获准，其他所有映射项目也能得到对应提示。
@@ -69,7 +84,7 @@ Codex CLI 0.153.4 的六个 Windows 首轮请求验证了开关及实际提示�
 
 | 阶段 | 已有起点 | 下一项可验收结果 |
 | --- | --- | --- |
-| M13 来源核对 | DSH 合成文件到 Codex 实际请求 | 对照 Mnemon 原生写入、Claude 专用文件和 Codex 密封来源，按宿主版本分别保留采集、请求和工具证据 |
+| M13 来源核对 | Windows Mnemon 两次原生写入、Claude 和 Codex 文件对照、四次实际请求 | 在独立 Linux 重跑同一对照，单独检查宿主工具消费 |
 | M14 可纠正背景 | 版本化标注、领域、证据类型和纠正失效 | 复用整理入口预览每条标注，显式批准、纠正和删除，保留来源链，转发不增加独立证据 |
 | M15 最小常驻 | 零新增常驻，按需使用已有 Skill | 对照关闭、最短指令和宿主原生 Skill，核对首轮实际请求及每次加载增量 |
 | M16 每轮路由 | 三个受限领域、显式要求优先 | 增加否定、混合任务和未知领域留出集，通过后再评估替代规则的检索器 |
