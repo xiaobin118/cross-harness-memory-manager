@@ -142,9 +142,6 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
   const sources = endpoints.filter(endpoint => same(endpoint, entry));
   const conflict = entry.reasons.includes("open-conflict");
   const deferred = entry.reasons.length > 0;
-  // An owned target may be absent after a canceled first preview or undo.
-  // Keep context blocked. Only the CLI can admit a new projection for it.
-  const missing = entry.reasons.length === 1 && entry.reasons[0] === "missing";
   const item = context?.items.find(i => same(i, entry));
   const targets = roots.filter(root => root.harness === "claude");
 
@@ -163,10 +160,10 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
       <div className="line">
         {conflict ? <Button type="primary" icon={<GitPullRequest/>} disabled={busy}
           onClick={() => setMode("review")}>审阅冲突</Button> : !locked && <>
-          <Button icon={<Undo2/>} disabled={busy || (deferred && !missing)} onClick={() => setMode("undo")}>撤销回写</Button>
+          <Button icon={<Undo2/>} disabled={busy || deferred} onClick={() => setMode("undo")}>撤销回写</Button>
           <Tooltip title={!targets.length ? "请使用 CLI 在当前项目登记独立的 Claude 根目录" : undefined}>
             <Button type="primary" icon={<ArrowUpFromLine/>}
-              disabled={busy || (!item && !missing) || !targets.length} onClick={() => setMode("write")}>预览回写</Button>
+              disabled={busy || !item || !targets.length} onClick={() => setMode("write")}>预览回写</Button>
           </Tooltip>
         </>}
       </div>

@@ -392,7 +392,7 @@ impl<K: KeyProvider> Store<'_, K> {
         }
         plan.check_policy()?;
         log::validate(&self.db, &plan)?;
-        self.check_preview(&plan.scope, &plan.memory_id, &plan.endpoint.binding_id)?;
+        self.check_preview(&plan.scope, &plan.memory_id)?;
         let text = |body: &BodyRef| -> Result<String> {
             let input = self.vault.snapshot(body)?;
             if crate::vault::requires_sealing(&input)
@@ -522,7 +522,7 @@ impl<K: KeyProvider> Store<'_, K> {
             let plan = log::load(&self.db, id)?;
             crate::collector::require_drained(&self.db, &plan.memory_id)?;
             if require_exportable && operation.is_none() {
-                self.check_preview(&plan.scope, &plan.memory_id, &plan.endpoint.binding_id)?;
+                self.check_preview(&plan.scope, &plan.memory_id)?;
             }
         }
         self.recover_projection(id, root, None)

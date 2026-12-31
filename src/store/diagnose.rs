@@ -27,23 +27,11 @@ pub struct Diagnosis {
 
 impl<K> Store<'_, K> {
     /// For projection previews the caller already holds registry and capture locks.
-    pub(crate) fn check_preview(&self, scope: &str, id: &str, target: &str) -> Result<()> {
+    pub(crate) fn check_preview(&self, scope: &str, id: &str) -> Result<()> {
         let selected = HashSet::from([id]);
         let rows = diagnosis_filtered(&self.db, scope, Some(&selected))?;
         match rows.as_slice() {
             [row] if row.reasons.is_empty() => Ok(()),
-            // A new shared.md is tracked as missing until its first publication.
-            [row]
-                if row.reasons == ["missing"]
-                    && !self.db.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM bindings WHERE memory_id=?1
-                 AND binding_id<>?2 AND last_action='missing')",
-                        [id, target],
-                        |r| r.get::<_, bool>(0),
-                    )? =>
-            {
-                Ok(())
-            }
             _ => Err(Error::ProjectionDenied),
         }
     }
@@ -154,9 +142,34 @@ fn endpoints(
     } else {
         ""
     };
+    // A canceled first preview leaves a binding, not a lost input. Only trust
+    // its original empty bind or a confirmed removal by undo at the current
+    // binding position. A later scan recording a deletion has a different event.
     let mut stmt = db.prepare(&format!(
         "SELECT b.memory_id, b.source_id, b.root_id, b.last_action,
-                json_extract(b.last_body,'$.ciphertext_hash') IS NOT NULL, b.last_body IS NULL
+                json_extract(b.last_body,'$.ciphertext_hash') IS NOT NULL, b.last_body IS NULL,
+                CASE WHEN b.last_action='missing' AND b.parent_id IS NOT NULL
+                     AND b.binding_id=b.source_id AND b.relative_path='shared.md'
+                     AND b.last_body IS NULL AND b.baseline IS NULL THEN EXISTS (
+                  SELECT 1 FROM events e WHERE e.position=b.position
+                    AND e.memory_id=b.memory_id AND e.scope=r.scope
+                    AND json_extract(e.payload,'$[0].kind')='projection' AND (
+                      (json_extract(e.payload,'$[0].phase')='bound'
+                       AND json_type(e.payload,'$[0].initial')='null'
+                       AND json_extract(e.payload,'$[0].endpoint.binding_id')=b.binding_id
+                       AND json_extract(e.payload,'$[0].endpoint.root_id')=b.root_id
+                       AND json_extract(e.payload,'$[0].endpoint.parent_id')=b.parent_id)
+                      OR (json_extract(e.payload,'$[0].phase')='projection_observed'
+                          AND EXISTS (
+                            SELECT 1 FROM plans p JOIN operations o USING(plan_id)
+                            WHERE p.plan_id=json_extract(e.payload,'$[0].plan_id')
+                              AND p.binding_id=b.binding_id AND p.memory_id=b.memory_id
+                              AND p.root_id=b.root_id AND p.parent_id=b.parent_id
+                              AND o.position=b.position AND e.causation_id=o.operation_id
+                              AND p.status='confirmed' AND o.status='confirmed'
+                              AND p.expected_ref='null' AND o.expected_ref='null'))
+                    )
+                ) ELSE 0 END
          FROM bindings b JOIN revisions r ON r.memory_id=b.memory_id AND r.version=1
          WHERE r.scope=?1 {filter}",
     ))?;
@@ -168,8 +181,10 @@ fn endpoints(
     while let Some(row) = rows.next()? {
         let group = groups.entry(row.get(0)?).or_default();
         let action: Option<String> = row.get(3)?;
+        let root: Option<String> = row.get(2)?;
+        let claude = root.as_deref().and_then(|id| roots.get(id)) == Some(&Harness::Claude);
         match action.as_deref() {
-            Some("missing") => {
+            Some("missing") if !claude || !row.get::<_, bool>(6)? => {
                 group.reasons.insert("missing");
             }
             Some("unreadable") => {
@@ -186,7 +201,6 @@ fn endpoints(
             _ => {}
         }
         let source: Option<String> = row.get(1)?;
-        let root: Option<String> = row.get(2)?;
         if row.get::<_, bool>(4)?
             || source
                 .as_ref()

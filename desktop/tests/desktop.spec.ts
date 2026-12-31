@@ -16,8 +16,8 @@ function fixture(info: TestInfo) {
   function cli(...args: string[]) {
     return JSON.parse(execFileSync(binary, ["--state-dir", state, "--json", "memory", ...args], { encoding: "utf8" }));
   }
-  function register(project: string, harness: string) {
-    const path = join(root, project, harness);
+  function register(project: string, harness: string, folder = harness) {
+    const path = join(root, project, folder);
     mkdirSync(path, { recursive: true });
     cli("root", "add", "--project", project, "--harness", harness, "--path", path);
     return path;
@@ -166,43 +166,47 @@ test("empty directory", async ({ page }, info) => {
   await expect(page.getByText(/空库/)).toBeVisible();
 });
 
-test("missing owned target can be previewed again after cancel, reopen and undo", async ({ page }, info) => {
+test("canceling a new target preserves context, a second target and undo", async ({ page }, info) => {
   const { register, state, cli } = fixture(info);
   const source = join(register("Fresh", "dsh"), "rules.md");
+  const canceled = join(register("Fresh", "claude", "first-choice"), "shared.md");
   const target = join(register("Fresh", "claude"), "shared.md");
   writeFileSync(source, "首次发布示例。");
   cli("scan");
   const requests = await open(page, state);
   const select = () => page.locator(".entry").click();
-  const preview = async (undo = false) => {
+  const preview = async (undo = false, destination = target) => {
     await page.getByRole("button", { name: undo ? "撤销回写" : "预览回写" }).click();
     await page.locator(".ant-select").click();
-    await page.locator(".ant-select-item-option").first().click();
+    const options = page.locator(".ant-select-item-option");
+    await (undo ? options.first() : options.filter({ hasText: destination })).click();
     if (!undo) await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "生成预览" }).click();
     await expect(page.locator(".diff")).toContainText("首次发布示例。");
   };
   await select();
   await expect(page.locator(".context")).toHaveText("首次发布示例。");
-  await preview();
+  await preview(false, canceled);
   await page.getByRole("button", { name: /取.*消/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(existsSync(target)).toBe(false);
   await page.getByRole("button", { name: "切换目录" }).click();
   await expect(page.locator(".identity")).toHaveCount(0);
   await select();
-  await expect(page.locator(".context")).toHaveCount(0);
-  expect(requests.filter(kind => kind === "context")).toHaveLength(1);
+  await expect(page.locator(".context")).toHaveText("首次发布示例。");
+  expect(requests.filter(kind => kind === "context")).toHaveLength(2);
   await preview();
   await page.getByRole("button", { name: "确认回写" }).click();
   await expect(page.getByText(/回写成功/)).toBeVisible();
   expect(readFileSync(target, "utf8")).toBe("首次发布示例。");
+  expect(existsSync(canceled)).toBe(false);
   await select();
   await preview(true);
   await page.getByRole("button", { name: "确认撤销" }).click();
   await expect(page.getByText(/撤销成功/)).toBeVisible();
   expect(existsSync(target)).toBe(false);
   await select();
+  await expect(page.locator(".context")).toHaveText("首次发布示例。");
   await preview();
   await page.getByRole("button", { name: /取.*消/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
