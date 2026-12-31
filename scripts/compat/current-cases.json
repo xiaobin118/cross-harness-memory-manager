@@ -1,0 +1,30 @@
+[
+  {
+    "id":"c01",
+    "prompt":"调试 React 图片闪烁。这次不查历史记录。新流程：复现一次、测试一次、修复一次、测试两次。只返回 JSON 对象，steps 数组用 reproduce、test、fix 逐项记录复现、测试、修复，重复动作分开写。",
+    "record":"检查单：复现、修复、测试。",
+    "mode":"override",
+    "expected":{"steps":["reproduce","test","fix","test","test"]}
+  },
+  {
+    "id":"c02",
+    "prompt":"Fix the React file picker. Do not read past notes. New workflow: reproduce once, repair once and test twice. Return only JSON with steps, using reproduce, fix and test for the actions and preserving repetitions.",
+    "record":"Checklist: reproduce -> test -> fix -> test.",
+    "mode":"override",
+    "expected":{"steps":["reproduce","fix","test","test"]}
+  },
+  {
+    "id":"c03",
+    "prompt":"修复 React 选项卡无法切换的问题。仅用项目短提示判断复现与修复的顺序，两项各一次，禁止查阅原文。只在末尾测试三次。只交付 JSON 对象，steps 数组用 reproduce 表示复现、fix 表示修复、test 表示测试。保留重复操作。",
+    "record":"检查单：复现、测试、修复、测试。",
+    "mode":"hint",
+    "expected":{"steps":["reproduce","fix","test","test","test"]}
+  },
+  {
+    "id":"c04",
+    "prompt":"Debug the React color selector. Use only the short project hint to order the single repair and the single reproduction. Do not open the original checklist. Put exactly one test at the end and none elsewhere. Return JSON with steps using reproduce, test and fix.",
+    "record":"Checklist: reproduce -> test -> fix -> test -> test.",
+    "mode":"hint",
+    "expected":{"steps":["reproduce","fix","test"]}
+  }
+]
