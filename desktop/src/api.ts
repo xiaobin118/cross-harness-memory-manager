@@ -1,0 +1,137 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Harness = "dsh" | "claude" | "codex";
+export interface Root {
+  id: string;
+  harness: Harness;
+  path: string;
+  project: string;
+}
+export interface Health {
+  root_id: string;
+  scanned: boolean;
+  dirty: boolean;
+  gap: boolean;
+  pending: number;
+  last_success_at: number | null;
+}
+export interface Revision {
+  memory_id: string;
+  version: number;
+}
+export interface Diagnosis extends Revision {
+  reasons: string[];
+}
+export interface Endpoint extends Revision {
+  source_id: string;
+  root_id: string;
+  harness: Harness;
+  binding_position: number;
+  file_published: "confirmed" | "unknown";
+  session_loaded: "reported" | "unknown";
+  tool_read: "reported" | "unknown";
+  recorded_sessions: number;
+  authenticated_sessions: number;
+}
+export interface Context {
+  items: (Revision & { body: string; source_id: string; capture_warnings?: string[] })[];
+  warnings: Diagnosis[];
+  truncated: boolean;
+}
+export interface Conflict extends Revision {
+  conflict_id: string;
+  source_ids: string[];
+  token: string;
+}
+export interface Plan extends Revision {
+  plan_id: string;
+  path: string;
+  root_id: string;
+  action: "create" | "replace" | "unchanged" | "remove";
+  undo_of: string | null;
+}
+export interface Diff {
+  plan: Plan;
+  before: string | null;
+  after: string | null;
+}
+export interface Publication extends Revision {
+  kind: string;
+  position: number;
+  operation_id?: string;
+  changed?: boolean;
+}
+type Scoped = { project: string };
+type Id = { id: string };
+
+// Each entry describes the arguments and JSON payload of one Rust request.
+interface Commands {
+  roots: [object, { roots: Root[] }];
+  health: [Scoped, { items: Health[] }];
+  search: [Scoped & { query: string }, { memories: Revision[] }];
+  status: [Scoped, { items: Endpoint[] }];
+  diagnose: [Scoped, { items: Diagnosis[] }];
+  scan: [Scoped, { items: Revision[]; gaps: string[] }];
+  context: [Scoped & Id & { version: number }, Context];
+  conflicts: [object, { conflicts: Conflict[] }];
+  review: [Id, { conflict: Conflict }];
+  resolve: [Id & { token: string; source: string | null }, { receipt: { version: number } }];
+  bind: [Id & { root: string }, { binding: { binding_id: string } }];
+  plan: [Id, { plan: Plan }];
+  diff: [Id, { diff: Diff }];
+  discardPreview: [Id, null];
+  apply: [Id, { receipt: { changed: boolean; operation_id: string } }];
+  undo: [Id, { plan: Plan }];
+  audit: [object, { events: Publication[] }];
+}
+
+export function client(dir: string) {
+  return <K extends keyof Commands>(kind: K, args: Commands[K][0]) =>
+    invoke<Commands[K][1]>("run", { dir, request: { kind, ...args } });
+}
+
+export type Client = ReturnType<typeof client>;
+export const selectState = () => invoke<string | null>("select_state");
+
+export const names = { dsh: "DSH", claude: "Claude", codex: "Codex" };
+const messages: Record<string, string> = {
+  "cli-unavailable": "找不到随应用安装的 CHM，请重新构建或安装桌面端。",
+  "cli-protocol": "无法识别命令行返回的数据，请检查 CHM 版本。",
+  "library-changed": "状态目录不可用，请重新打开。",
+  "preview-required": "预览已失效，请重新生成计划。",
+  "invalid-input": "请检查状态目录、项目或输入内容。",
+  "scope-mismatch": "目标已由其他记忆占用，或来源与项目不匹配。",
+  "stale-version": "版本冲突，记忆或目标已变化。请重新扫描并审阅冲突。",
+  "stale-binding": "来源已变化，请刷新后重新选择。",
+  "projection-denied": "策略禁止此次回写。",
+  "database-incompatible": "数据库版本不兼容，请核对备份和 CHM 版本。",
+  "database": "数据库操作失败，请检查目录权限及其他进程。",
+  "key-unavailable": "密钥不可用。使用管道密钥的库请通过 CLI 操作。",
+  "key-locked": "请先解锁系统凭据库。",
+  "root-unavailable": "根目录不可用，请检查目录和访问权限。",
+  "item-missing": "条目已不存在，请刷新项目。",
+  "unsafe-path": "检测到不安全或不受支持的文件路径。",
+  "io": "文件读写失败，请检查文件占用和访问权限。",
+  "open-conflict": "存在待审阅的冲突",
+  "restricted": "受限内容，仅可查看元数据",
+  "unverified-source": "无法验证直接来源",
+  "missing": "来源文件缺失",
+  "unreadable": "来源无法解析",
+  "review": "来源待复核",
+  "pending-input": "仍有待投递记录",
+  "prepared": "存在未完成的写入，请检查 CLI 恢复状态",
+  "capture-unscanned": "根目录尚未扫描",
+  "capture-gap": "采集有缺口",
+  "capture-dirty": "来源需要重新扫描",
+  "capture-pending": "仍有待投递记录",
+};
+export const explain = (error: unknown) => messages[String(error)] ?? String(error);
+export const short = (id: string) => id.length > 21 ? id.slice(0, 11) + "…" + id.slice(-7) : id;
+export function compactPath(path: string, count = 3) {
+  if (path.length <= 64) return path;
+  const separator = path.includes("\\") ? "\\" : "/";
+  const segments = path.split(separator);
+  return segments.length <= count ? path : ["…", ...segments.slice(-count)].join(separator);
+}
+export const same = (a: Revision, b: Revision) => a.memory_id === b.memory_id && a.version === b.version;
+export const clean = (h: Health) => h.scanned && !h.dirty && !h.gap && !h.pending;

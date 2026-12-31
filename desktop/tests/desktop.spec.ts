@@ -1,0 +1,246 @@
+import { test, expect, type Page, type TestInfo } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const binary = resolve("src-tauri/binaries", readdirSync("src-tauri/binaries").find(file => file.startsWith("chm-sidecar-"))!);
+const driver = resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", "debug/examples",
+  process.platform === "win32" ? "test_bridge.exe" : "test_bridge");
+
+function fixture(info: TestInfo) {
+  const root = info.outputPath("workspace");
+  const state = join(root, "state");
+  mkdirSync(state, { recursive: true });
+  function cli(...args: string[]) {
+    return JSON.parse(execFileSync(binary, ["--state-dir", state, "--json", "memory", ...args], { encoding: "utf8" }));
+  }
+  function register(project: string, harness: string) {
+    const path = join(root, project, harness);
+    mkdirSync(path, { recursive: true });
+    cli("root", "add", "--project", project, "--harness", harness, "--path", path);
+    return path;
+  }
+  return { state, cli, register };
+}
+
+// Replace only the OS directory dialog and IPC transport. The Rust dispatcher
+// and its child process are the same ones used in the desktop application.
+async function open(page: Page, state: string) {
+  const requests: string[] = [];
+  const child = spawn(driver, [state, binary], { stdio: ["pipe", "pipe", "inherit"] });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  page.on("close", () => { child.stdin.end(); });
+  await page.exposeFunction("desktopInvoke", async (name: string, args: { dir: string; request: { kind: string } }) => {
+    if (name === "select_state") return state;
+    expect(name).toBe("run");
+    expect(args.dir).toBe(state);
+    requests.push(args.request.kind);
+    child.stdin.write(JSON.stringify(args.request) + "\n");
+    const response = JSON.parse((await lines.next()).value!);
+    if (response.Err) return { error: response.Err };
+    return response.Ok;
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        invoke: async (cmd: string, args: unknown) => {
+          const result = await (window as unknown as { desktopInvoke: (cmd: string, args: unknown) =>
+            Promise<{ error?: string }> }).desktopInvoke(cmd, args);
+          if (result?.error) throw result.error;
+          return result;
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "选择状态目录" }).click();
+  return requests;
+}
+
+async function screenshot(page: Page, name: string) {
+  if (!process.env.CHM_SCREENSHOTS) return;
+  await page.screenshot({
+    path: "screenshots/" + name + ".png", animations: "disabled",
+  });
+}
+
+test("scoped results, ordinary context, cancel, apply, undo, target drift and review", async ({ page }, info) => {
+  const { register, cli, state } = fixture(info);
+  const project = "Atlas";
+  const dsh = register(project, "dsh");
+  const claude = register(project, "claude");
+  const other = register("Sandbox", "dsh");
+  const topic = join(dsh, "release.md");
+  const file = join(claude, "shared.md");
+  const baseline = "# 发布检查清单\r\n\r\n- 保留最近一次构建缓存。\r\n";
+  const next = "# 发布检查清单\n\n- 检查构建缓存是否过期。\n- 在预发布环境运行回归测试。\n";
+  writeFileSync(topic, baseline);
+  writeFileSync(join(other, "release.md"), "构建缓存 · 隔离项目");
+  const first = cli("scan", "--project", project).items[0];
+  const root = cli("root", "list").roots.find((r: { harness: string }) => r.harness === "claude");
+  const binding = cli("projection", "bind", first.memory_id, "--root", root.id, "--path", "shared.md").binding;
+  cli("apply", cli("projection", "plan", binding.binding_id).plan.plan_id);
+  writeFileSync(topic, next);
+  writeFileSync(join(dsh, "pipeline.md"), "流水线 · 构建缓存与工作目录分开维护。");
+  writeFileSync(join(dsh, "build.md"), "新分支的构建缓存按项目划分。");
+  writeFileSync(join(dsh, "readme.md"), "无关条目，不应出现在搜索结果中。");
+  cli("scan");
+  const results = cli("search", "构建缓存", "--project", project).memories;
+  const requests = await open(page, state);
+  const search = page.getByPlaceholder(/搜索项目记忆/);
+  await expect(page.getByTitle("Sandbox")).toBeVisible();
+  await page.getByRole("menuitem", { name: "根目录" }).click();
+  await expect(page.getByText("根目录与扫描状态")).toBeVisible();
+  await expect(page.getByText("已扫描", { exact: true })).toHaveCount(2);
+  await page.getByRole("menuitem", { name: "记忆库" }).click();
+  await search.fill("构建缓存");
+  await search.press("Enter");
+  await expect(page.locator(".entry")).toHaveCount(results.length);
+  expect(await page.locator(".entry").evaluateAll(buttons => buttons.map(b => b.getAttribute("title"))))
+    .toEqual(results.map((r: { memory_id: string }) => r.memory_id));
+  const select = async () => {
+    await page.getByTitle(first.memory_id).click();
+    await expect(page.locator(".identity")).toContainText(first.memory_id);
+  };
+  await select();
+  await expect(page.locator(".detail-title")).toContainText("v2");
+  await expect(page.locator(".context")).toContainText("在预发布环境运行回归测试");
+  await expect(page.getByText("正文来源")).toBeVisible();
+  await screenshot(page, "search");
+
+  const preview = async () => {
+    await page.getByRole("button", { name: "预览回写" }).click();
+    await page.locator(".ant-select").click();
+    await page.locator(".ant-select-item-option").first().click();
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "生成预览" }).click();
+    await expect(page.locator(".diff")).toContainText("发布检查清单");
+  };
+  await preview();
+  await screenshot(page, "projection");
+  await page.getByRole("button", { name: /取.*消/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(requests).not.toContain("apply");
+  expect(requests).toContain("discardPreview");
+  expect(readFileSync(file, "utf8")).toBe(baseline);
+
+  await preview();
+  await page.getByRole("button", { name: "确认回写" }).click();
+  await expect(page.getByText(/回写成功/)).toBeVisible();
+  expect(readFileSync(file, "utf8")).toBe(next);
+  await select();
+  await expect(page.locator(".confirmed")).toContainText("文件发布已确认");
+  await expect(page.locator(".context")).toContainText("在预发布环境运行回归测试");
+  await screenshot(page, "published");
+  await page.getByRole("button", { name: "撤销回写" }).click();
+  await page.locator(".ant-select").click();
+  await page.locator(".ant-select-item-option").first().click();
+  await page.getByRole("button", { name: "生成预览" }).click();
+  await expect(page.locator(".diff")).toContainText("发布检查清单");
+  await screenshot(page, "undo");
+  await page.getByRole("button", { name: "确认撤销" }).click();
+  await expect(page.getByText(/撤销成功/)).toBeVisible();
+  expect(readFileSync(file, "utf8")).toBe(baseline);
+
+  await select();
+  await preview();
+  writeFileSync(file, "外部编辑 · 请保留。");
+  await page.getByRole("button", { name: "确认回写" }).click();
+  await expect(page.getByText(/版本冲突/)).toBeVisible();
+  expect(readFileSync(file, "utf8")).toBe("外部编辑 · 请保留。");
+  await page.getByRole("menuitem", { name: /冲突审阅/ }).click();
+  await select();
+  await page.getByRole("button", { name: "审阅冲突" }).click();
+  await page.getByText("保留中央版本 v2").click();
+  await screenshot(page, "review");
+  await page.getByRole("button", { name: "确认裁决" }).click();
+  await expect(page.getByText(/已完成审阅/)).toBeVisible();
+  expect(cli("conflicts", "list").conflicts).toEqual([]);
+  expect(readFileSync(file, "utf8")).toBe("外部编辑 · 请保留。");
+});
+
+test("empty directory", async ({ page }, info) => {
+  await open(page, fixture(info).state);
+  await expect(page.getByText(/空库/)).toBeVisible();
+});
+
+test("missing owned target can be previewed again after cancel, reopen and undo", async ({ page }, info) => {
+  const { register, state, cli } = fixture(info);
+  const source = join(register("Fresh", "dsh"), "rules.md");
+  const target = join(register("Fresh", "claude"), "shared.md");
+  writeFileSync(source, "首次发布示例。");
+  cli("scan");
+  const requests = await open(page, state);
+  const select = () => page.locator(".entry").click();
+  const preview = async (undo = false) => {
+    await page.getByRole("button", { name: undo ? "撤销回写" : "预览回写" }).click();
+    await page.locator(".ant-select").click();
+    await page.locator(".ant-select-item-option").first().click();
+    if (!undo) await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "生成预览" }).click();
+    await expect(page.locator(".diff")).toContainText("首次发布示例。");
+  };
+  await select();
+  await expect(page.locator(".context")).toHaveText("首次发布示例。");
+  await preview();
+  await page.getByRole("button", { name: /取.*消/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(existsSync(target)).toBe(false);
+  await page.getByRole("button", { name: "切换目录" }).click();
+  await expect(page.locator(".identity")).toHaveCount(0);
+  await select();
+  await expect(page.locator(".context")).toHaveCount(0);
+  expect(requests.filter(kind => kind === "context")).toHaveLength(1);
+  await preview();
+  await page.getByRole("button", { name: "确认回写" }).click();
+  await expect(page.getByText(/回写成功/)).toBeVisible();
+  expect(readFileSync(target, "utf8")).toBe("首次发布示例。");
+  await select();
+  await preview(true);
+  await page.getByRole("button", { name: "确认撤销" }).click();
+  await expect(page.getByText(/撤销成功/)).toBeVisible();
+  expect(existsSync(target)).toBe(false);
+  await select();
+  await preview();
+  await page.getByRole("button", { name: /取.*消/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(existsSync(target)).toBe(false);
+});
+
+test("empty project, scan, no hit, project switch and failed scan", async ({ page }, info) => {
+  const { state, register } = fixture(info);
+  const root = register("Atlas", "dsh");
+  const next = register("Orbit", "dsh");
+  writeFileSync(join(root, "demo.md"), "图集");
+  await open(page, state);
+  await expect(page.getByText(/项目为空/)).toBeVisible();
+  await page.getByRole("button", { name: "扫描项目" }).click();
+  await page.locator(".entry").click();
+  await expect(page.locator(".context")).toHaveText("图集");
+  const search = page.getByPlaceholder(/搜索项目记忆/);
+  await search.fill("--state-dir");
+  await search.press("Enter");
+  await expect(page.getByText("没有匹配的记忆")).toBeVisible();
+  await page.getByTitle("Orbit").click();
+  await expect(page.getByText(/项目为空/)).toBeVisible();
+  renameSync(next, next + "-offline");
+  await page.getByRole("button", { name: "扫描项目" }).click();
+  await expect(page.getByText(/扫描失败/)).toBeVisible();
+});
+
+test("only metadata is requested for restricted memories", async ({ page }, info) => {
+  const { register, state } = fixture(info);
+  const root = register("Private", "codex");
+  writeFileSync(join(root, "MEMORY.md"), "never-render-this-synthetic-body");
+  execFileSync(binary, ["--state-dir", state, "--json", "--key-stdin", "memory", "scan"], {
+    input: randomBytes(32),
+  });
+  const requests = await open(page, state);
+  await page.locator(".entry").click();
+  await expect(page.getByText(/仅可查看元数据/)).toBeVisible();
+  await expect(page.getByText("预览回写")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("never-render-this-synthetic-body");
+  expect(requests).not.toContain("context");
+});

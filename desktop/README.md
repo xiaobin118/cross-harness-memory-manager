@@ -1,0 +1,59 @@
+# CHM 桌面端
+
+桌面端打开已有的 CHM 状态目录。首次打开旧库会沿用 CLI 的升级流程，请先按[升级说明](../docs/feedback-termination.md)备份。试用时可以按[快速开始](../README.md)准备临时项目，在同一项目分别登记 DSH 和独立的 Claude 根目录。
+
+## 本地启动
+
+准备 Rust stable、Node.js 24 和 npm。Windows 需要 MSVC C++ 构建工具与 WebView2。Linux 需要 WebKitGTK 4.1、GTK 3 等 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)，以及 CHM 使用的系统凭据服务与 OpenSSL 构建工具。以下命令从仓库根目录开始运行。在禁用 PowerShell 脚本的机器上可将 npm 和 npx 写成 npm.cmd 和 npx.cmd。
+
+```sh
+cd desktop
+npm ci
+npm run dev
+```
+
+启动脚本构建同一工作副本的 `chm`，按本机 Rust 主机三元组命名并交给 Tauri 的 `externalBin`。更改 CLI 源码后重启开发进程。原生窗口使用本地前端与系统文件夹选取器。单独运行网页没有访问状态目录的能力。
+
+制作本机安装包时，Windows 用 `npm run build -- --bundles nsis`，Linux 用 `npm run build -- --bundles deb`。仅构建应用可用 `npm run build -- --no-bundle`。请将应用与同目录下的 `chm-sidecar` 一起分发。
+
+## 操作与边界
+
+1. 选择传给 CLI `--state-dir` 的目录。在左侧切换项目，查看“根目录”中的上次成功采集时间和待投递记录。扫描只采集当前项目，磁盘上的新改动需要再次扫描。
+2. 按 Ctrl+K 聚焦搜索框，输入关键词并回车。空查询展示项目诊断清单，非空查询保持 `memory search` 的项目范围与排序。点选条目会用当前版本调用 `context --expect-version`，纯文本显示普通正文。受限或冲突条目跳过正文请求。路径过长时，悬停可查看完整路径。
+3. 在“预览回写”中选择当前项目的 Claude 根目录。仅为 CHM 独占的 `shared.md` 勾选授权。生成预览会登记绑定并保存计划，取消保留绑定和计划，目标文件不变。核对差异后再确认。使用“撤销回写”从审计记录选择实际修改过文件的操作，预览反向计划后确认。
+4. 如果目标和预览基线发生分歧，查看“冲突审阅”。界面展示 CLI 允许的来源 ID 和版本，使用最新审阅令牌选择保留中央版本或采纳一个来源。一次裁决处理该记忆的所有开放分支，回写仍需预览。自定义正文裁决、根目录登记与管道密钥操作请用 [CLI](../docs/cli-reference.md)。
+5. 文件发布以确认收据为准。会话加载与工具读取分别显示本地记录的报告状态，未报告时显示未知。会话数与已认证会话数分列。
+
+Rust 侧保存系统选取器返回的目录，校验请求目录和命令类型，使用固定路径启动本机子进程并检查 JSON `schema_version`。只有刚成功预览的投影计划可以交给 `apply --require-exportable`，执行前由 CLI 再次检查导出权限。取消会清除当前窗口的执行授权。目标缺失时仍能申请回写预览，由 CLI 判断是否允许，不会绕过上下文限制。
+
+前端没有通用的 shell、文件系统或数据库接口。搜索词作为单独的参数传给 CLI，可能出现在本机进程列表中。界面不会另存正文、最近目录或搜索历史。
+
+## 组件选择
+
+评估 Mantine 和 Ant Design 后采用 [Ant Design](https://ant.design/)（MIT）。它直接提供 Tree 键盘导航、Menu、带分页的 Table、Input.Search、Modal、Radio、Select 与中文本地化。差异视图复用 [react-diff-viewer-continued](https://github.com/Aeolun/react-diff-viewer-continued)（MIT），仅向其传递 CLI 已核验的前后文本。图标使用 [Lucide](https://lucide.dev/)（ISC），系统目录选择器使用 [rfd](https://github.com/PolyMeilex/rfd)（MIT）。Tauri 2 与 React 界面都在本机运行。
+
+## 验证
+
+从 `desktop` 目录运行。脚本使用 Playwright 输出目录中的合成项目。已有 Microsoft Edge 时可设置环境变量 `CHROMIUM_CHANNEL=msedge`，跳过 Chromium 下载。若自定义了 `CARGO_TARGET_DIR`，请将其设置为绝对路径。
+
+```sh
+npm run sidecar
+npm run build:web
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo build --manifest-path src-tauri/Cargo.toml --locked --example test_bridge
+npx playwright install chromium
+npm test
+```
+
+端到端测试在浏览器加载生产界面，以测试进程替代目录对话框和 IPC 传输，复用同一份 Rust 请求处理代码并运行真实 CLI。测试检查项目内命中顺序、版本、取消后字节不变、执行及撤销、目标漂移与裁决、空库、无命中、扫描失败与受限条目。它不模拟系统凭据，也不验证操作系统原生交互。
+
+设置 `CHM_SCREENSHOTS=1` 后运行测试可重新生成以下合成数据截图。
+
+[搜索与来源](screenshots/search.png) · [回写差异](screenshots/projection.png) · [发布状态](screenshots/published.png) · [撤销预览](screenshots/undo.png) · [冲突审阅](screenshots/review.png)
+
+### Windows 原生窗口实测
+
+另用嵌入生产前端的 Tauri 调试程序及同目录下的 CLI 打开系统文件夹对话框。选取临时状态目录，搜索 `orchard`。项目 `Orchard` 的 CLI 结果与窗口详情均显示 `f7cb4ad995e07c0ecb7c53ed89113655`、v1，预览新增的完整一行为 `orchard native window fixture`。这些 ID 仅用于本次比对，重新创建目录后会变化。
+
+确认回写后，Claude 端点显示文件发布已确认，会话加载与工具读取均为未知。选中同一操作生成反向计划，核对删除行并确认撤销后，磁盘上不再存在这份临时 `shared.md`。本次未测试 Linux 原生窗口或安装包。

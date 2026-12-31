@@ -1,0 +1,253 @@
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// Only the native picker supplies a directory. Retain the last successfully
+/// previewed projection so apply cannot be used to commit other plans/merges.
+pub struct Library {
+    pub dir: PathBuf,
+    pub cli: PathBuf,
+    pub preview: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Request {
+    Roots {},
+    Health {
+        project: String,
+    },
+    Scan {
+        project: String,
+    },
+    Search {
+        project: String,
+        query: String,
+    },
+    Status {
+        project: String,
+    },
+    Diagnose {
+        project: String,
+    },
+    Context {
+        project: String,
+        id: String,
+        version: u64,
+    },
+    Conflicts {},
+    Review {
+        id: String,
+    },
+    Resolve {
+        id: String,
+        token: String,
+        source: Option<String>,
+    },
+    Bind {
+        id: String,
+        root: String,
+    },
+    Plan {
+        id: String,
+    },
+    Diff {
+        id: String,
+    },
+    DiscardPreview {
+        id: String,
+    },
+    Apply {
+        id: String,
+    },
+    Undo {
+        id: String,
+    },
+    Audit {},
+}
+
+impl Request {
+    fn args(&self) -> Result<Vec<String>, String> {
+        use Request::*;
+        // Identifiers are positional, never additional options or ID lists.
+        fn ident(value: &str) -> Result<String, String> {
+            if value.is_empty() || value.starts_with('-') || value.contains([',', '\0']) {
+                return Err("invalid-input".into());
+            }
+            Ok(value.into())
+        }
+        let scope = |s: &str| format!("--project={s}");
+        Ok(match self {
+            Roots {} => vec!["root".into(), "list".into()],
+            Health { project } => vec!["root".into(), "status".into(), scope(project)],
+            Scan { project } => vec!["scan".into(), scope(project)],
+            Search { project, query } => {
+                vec!["search".into(), scope(project), "--".into(), query.clone()]
+            }
+            Status { project } => vec!["load-status".into(), scope(project)],
+            Diagnose { project } => vec!["diagnose".into(), scope(project)],
+            Context {
+                project,
+                id,
+                version,
+            } => vec![
+                "context".into(),
+                scope(project),
+                format!("--ids={}", ident(id)?),
+                format!("--expect-version={version}"),
+            ],
+            Conflicts {} => vec!["conflicts".into(), "list".into()],
+            Review { id } => vec!["conflicts".into(), "show".into(), ident(id)?],
+            Resolve { id, token, source } => {
+                let mut args = vec![
+                    "conflicts".into(),
+                    "resolve".into(),
+                    ident(id)?,
+                    format!("--expected={token}"),
+                ];
+                if let Some(source) = source {
+                    args.extend(["--take=source".into(), format!("--source={source}")]);
+                } else {
+                    args.push("--take=central".into());
+                }
+                args
+            }
+            Bind { id, root } => vec![
+                "projection".into(),
+                "bind".into(),
+                ident(id)?,
+                format!("--root={root}"),
+                "--path=shared.md".into(),
+            ],
+            Plan { id } => vec!["projection".into(), "plan".into(), ident(id)?],
+            Diff { id } => vec!["projection".into(), "diff".into(), ident(id)?],
+            DiscardPreview { .. } => return Err("invalid-input".into()),
+            Apply { id } => vec!["apply".into(), ident(id)?, "--require-exportable".into()],
+            Undo { id } => vec!["undo".into(), ident(id)?],
+            Audit {} => vec!["audit".into()],
+        })
+    }
+}
+
+impl Library {
+    pub fn run(&mut self, dir: &Path, request: Request) -> Result<Value, String> {
+        if dir != self.dir {
+            return Err("library-changed".into());
+        }
+        if let Request::DiscardPreview { id } = &request {
+            if self.preview.as_ref() == Some(id) {
+                self.preview = None;
+            }
+            return Ok(Value::Null);
+        }
+        if !dir.is_dir() {
+            return Err("library-changed".into());
+        }
+        if let Request::Apply { id } = &request
+            && self.preview.take().as_ref() != Some(id)
+        {
+            return Err("preview-required".into());
+        }
+        if matches!(
+            request,
+            Request::Diff { .. }
+                | Request::Scan { .. }
+                | Request::Resolve { .. }
+                | Request::Bind { .. }
+                | Request::Plan { .. }
+                | Request::Undo { .. }
+        ) {
+            self.preview = None;
+        }
+        let mut command = Command::new(&self.cli);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let result = command
+            .arg("--state-dir")
+            .arg(&self.dir)
+            .args(["--json", "memory"])
+            .args(request.args()?)
+            .output()
+            .map_err(|_| "cli-unavailable")?;
+        let ok = result.status.success();
+        let bytes = if ok { result.stdout } else { result.stderr };
+        let json: Value = serde_json::from_slice(&bytes).map_err(|_| "cli-protocol")?;
+        if json["schema_version"] != 1 {
+            return Err("cli-protocol".into());
+        }
+        if !ok {
+            return Err(json["error"].as_str().unwrap_or("cli-protocol").into());
+        }
+        if let Request::Diff { id } = request {
+            if json["diff"]["plan"]["plan_id"] != id {
+                return Err("cli-protocol".into());
+            }
+            self.preview = Some(id);
+        }
+        Ok(json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_raw_cli_or_flag_injection() {
+        for raw in [
+            r#"{"kind":"exec","args":["recover"]}"#,
+            r#"{"kind":"roots","dir":"other"}"#,
+        ] {
+            assert!(serde_json::from_str::<Request>(raw).is_err());
+        }
+        assert!(
+            Request::Apply {
+                id: "--help".into()
+            }
+            .args()
+            .is_err()
+        );
+        let args = Request::Search {
+            project: "--help".into(),
+            query: "--key-stdin".into(),
+        }
+        .args()
+        .unwrap();
+        assert_eq!(args, ["search", "--project=--help", "--", "--key-stdin"]);
+    }
+
+    #[test]
+    fn apply_requires_preview_in_selected_library() {
+        let dir = std::env::temp_dir();
+        let mut library = Library {
+            dir: dir.clone(),
+            cli: "missing".into(),
+            preview: Some("first".into()),
+        };
+        let apply = || Request::Apply { id: "other".into() };
+        assert_eq!(
+            apply().args().unwrap(),
+            ["apply", "other", "--require-exportable"]
+        );
+        assert_eq!(
+            library.run(Path::new(""), apply()).unwrap_err(),
+            "library-changed"
+        );
+        assert_eq!(library.run(&dir, apply()).unwrap_err(), "preview-required");
+        library.preview = Some("other".into());
+        library
+            .run(&dir, Request::DiscardPreview { id: "first".into() })
+            .unwrap();
+        assert_eq!(library.preview.as_deref(), Some("other"));
+        library
+            .run(&dir, Request::DiscardPreview { id: "other".into() })
+            .unwrap();
+        assert_eq!(library.run(&dir, apply()).unwrap_err(), "preview-required");
+    }
+}
