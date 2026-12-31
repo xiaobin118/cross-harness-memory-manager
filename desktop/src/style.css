@@ -45,7 +45,22 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #3670bc; outlin
 .intro .ant-alert { margin-bottom: 14px; text-align: left; }
 .wsl-note { text-align: left; margin-top: 36px; padding: 18px 20px; line-height: 1.8;
   color: var(--secondary); background: var(--gray); border-radius: 15px; font-size: 13px; }
-.wsl-note strong { color: var(--ink); gap: 7px; font-weight: 500; margin-bottom: 6px; }
+.intro .wsl-note .ant-btn { height: 34px; padding: 0 14px; margin-bottom: 8px; }
+.wsl-note details { margin-top: 8px; }
+.wsl-note summary, .wsl-form summary { cursor: pointer; color: var(--secondary); font-size: 13px; }
+.state .connect-wsl { width: 100%; justify-content: flex-start; padding-left: 9px; margin-bottom: 5px; gap: 11px; }
+.wsl-form { display: grid; gap: 13px; margin: 14px 0 20px; max-height: calc(100vh - 182px); overflow-y: auto; padding: 3px; }
+.wsl-form label { font-size: 13px; min-width: 0; }
+.wsl-form small { display: block; }
+.wsl-form .ant-select, .wsl-form input.ant-input { display: block; width: 100%; margin-top: 5px; }
+.wsl-form .ant-select { display: flex; }
+.wsl-fields { display: grid; grid-template-columns: minmax(120px, 1fr) 1.8fr auto; gap: 10px; align-items: end; }
+.wsl-form details .wsl-fields { margin-top: 10px; grid-template-columns: 1fr 1fr; }
+.wsl-results { max-height: min(260px, 33vh); overflow-y: auto; border-block: 1px solid var(--line); }
+.wsl-results .ant-checkbox-wrapper { display: flex; padding: 10px 4px; }
+.wsl-results .ant-checkbox-label { min-width: 0; flex: 1; }
+.wsl-results .ant-tag { margin: 0 8px; }
+.wsl-results .ant-checkbox-wrapper + .ant-checkbox-wrapper { border-top: 1px solid var(--line); }
 .wsl-note code { font-size: 12px; color: #434343; }
 .wsl-example { display: block; margin-top: 4px; user-select: all; }
 

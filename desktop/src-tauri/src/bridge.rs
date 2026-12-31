@@ -24,6 +24,34 @@ pub struct Selection {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WslLocation {
+    distribution: String,
+    workspace: String,
+    home: String,
+    claude: String,
+}
+
+impl WslLocation {
+    fn append(&self, args: &mut Vec<String>) -> Result<(), String> {
+        if self.distribution.is_empty() || self.distribution.starts_with('-') {
+            return Err("wsl-invalid-path".into());
+        }
+        args.push(format!("--wsl={}", self.distribution));
+        for (name, value) in [
+            ("workspace", &self.workspace),
+            ("wsl-home", &self.home),
+            ("claude-memory", &self.claude),
+        ] {
+            if !value.is_empty() {
+                args.push(format!("--{name}={value}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     Basic,
@@ -35,6 +63,16 @@ pub enum Engine {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Roots {},
+    WslList {},
+    WslDiscover {
+        location: WslLocation,
+    },
+    InitSystemKey {},
+    WslEnroll {
+        location: WslLocation,
+        project: String,
+        accept: Vec<String>,
+    },
     Health {
         project: String,
     },
@@ -115,6 +153,31 @@ impl Request {
         let scope = |s: &str| format!("--project={s}");
         Ok(match self {
             Roots {} => vec!["root".into(), "list".into()],
+            WslList {} => vec!["wsl-list".into()],
+            InitSystemKey {} => vec!["init-system-key".into()],
+            WslDiscover { location } => {
+                let mut args = vec!["discover".into()];
+                location.append(&mut args)?;
+                args
+            }
+            WslEnroll {
+                location,
+                project,
+                accept,
+            } => {
+                if project.trim().is_empty()
+                    || !(1..=64).contains(&accept.len())
+                    || accept
+                        .iter()
+                        .any(|id| id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    return Err("invalid-input".into());
+                }
+                let mut args = vec!["agent".into(), "manage".into(), scope(project)];
+                location.append(&mut args)?;
+                args.extend(accept.iter().map(|id| format!("--accept={id}")));
+                args
+            }
             Health { project } => vec!["root".into(), "status".into(), scope(project)],
             Scan { project } => vec!["scan".into(), scope(project)],
             Search { project, query } => {
@@ -259,6 +322,17 @@ impl Library {
             return Ok(Value::Null);
         }
         let guest = target(&self.dir)?;
+        if (guest.is_some() || !cfg!(windows))
+            && matches!(
+                request,
+                Request::WslList {}
+                    | Request::WslDiscover { .. }
+                    | Request::WslEnroll { .. }
+                    | Request::InitSystemKey {}
+            )
+        {
+            return Err("windows-library-required".into());
+        }
         if let Request::Apply { id } = &request
             && self.preview.take().as_ref() != Some(id)
         {
@@ -269,6 +343,8 @@ impl Library {
             Request::Diff { .. }
                 | Request::Policy { .. }
                 | Request::Scan { .. }
+                | Request::WslEnroll { .. }
+                | Request::InitSystemKey {}
                 | Request::Resolve { .. }
                 | Request::Bind { .. }
                 | Request::Plan { .. }
@@ -302,7 +378,7 @@ impl Library {
             .map_err(|_| "cli-unavailable")?;
         let ok = result.status.success();
         let bytes = if ok { result.stdout } else { result.stderr };
-        let json: Value = serde_json::from_slice(&bytes).map_err(|_| "cli-protocol")?;
+        let mut json: Value = serde_json::from_slice(&bytes).map_err(|_| "cli-protocol")?;
         if json["schema_version"] != 1 {
             return Err("cli-protocol".into());
         }
@@ -314,6 +390,10 @@ impl Library {
                 return Err("wsl-state-unavailable".into());
             }
             return Err(json["error"].as_str().unwrap_or("cli-protocol").into());
+        }
+        if let Request::WslDiscover { .. } = request {
+            json["configured"] =
+                Value::Bool(self.dir.join("key-id").try_exists().map_err(|_| "io")?);
         }
         if let Request::Diff { id } = request {
             if json["diff"]["plan"]["plan_id"] != id {
@@ -347,6 +427,35 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_import_requires_explicit_candidates_and_pins_the_distribution() {
+        let enrollment = |accept| Request::WslEnroll {
+            location: WslLocation {
+                distribution: "Ubuntu".into(),
+                workspace: "~/果 园".into(),
+                home: "/tmp/demo".into(),
+                claude: String::new(),
+            },
+            project: "demo".into(),
+            accept,
+        };
+        assert!(enrollment(vec![]).args().is_err());
+        assert!(enrollment(vec!["--files".into()]).args().is_err());
+        let id = "a".repeat(64);
+        assert_eq!(
+            enrollment(vec![id.clone()]).args().unwrap(),
+            [
+                "agent",
+                "manage",
+                "--project=demo",
+                "--wsl=Ubuntu",
+                "--workspace=~/果 园",
+                "--wsl-home=/tmp/demo",
+                &format!("--accept={id}")
+            ]
+        );
+    }
 
     #[test]
     fn curation_only_uses_explicit_versions_and_trusted_engines() {

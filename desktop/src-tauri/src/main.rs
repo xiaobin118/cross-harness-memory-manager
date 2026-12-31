@@ -12,9 +12,17 @@ use std::{
 type Session = Arc<Mutex<Option<Library>>>;
 
 #[tauri::command]
-async fn select_state(session: tauri::State<'_, Session>) -> Result<Option<PathBuf>, String> {
+async fn select_state(
+    session: tauri::State<'_, Session>,
+    windows_source: Option<bool>,
+) -> Result<Option<PathBuf>, String> {
+    let local = windows_source.unwrap_or_default();
     let Some(folder) = rfd::AsyncFileDialog::new()
-        .set_title("选择已有的 CHM 状态目录")
+        .set_title(if local {
+            "选择 Windows 本地 CHM 状态目录，可选空文件夹"
+        } else {
+            "选择 CHM 状态目录"
+        })
         .pick_folder()
         .await
     else {
@@ -24,7 +32,9 @@ async fn select_state(session: tauri::State<'_, Session>) -> Result<Option<PathB
     if !dir.is_absolute() || dir.to_str().is_none() {
         return Err("invalid-input".into());
     }
-    bridge::target(&dir)?;
+    if bridge::target(&dir)?.is_some() && local {
+        return Err("windows-library-required".into());
+    }
     // Tauri packages externalBin alongside the application. Never resolve
     // chm via PATH, the working directory or a webview-supplied path.
     let cli = std::env::current_exe()

@@ -8,10 +8,15 @@ import {
   CodeXml, FileText, GitPullRequest, LockKeyhole, Search, Undo2,
 } from "lucide-react";
 import {
-  clean, explain, names, same, short, type Client, type Context, type Diagnosis,
+  clean, explain, names, same, short, wslLocation, type Client, type Context, type Diagnosis,
   type Endpoint, type Health, type Revision, type Root,
 } from "./api";
 import { Projection, Review } from "./Actions";
+
+function SourcePath({ path }: { path: string }) {
+  const guest = wslLocation(path);
+  return guest ? <span title={path}><Tag>WSL · {guest.distro}</Tag>{guest.path}</span> : <>{path}</>;
+}
 
 export function RootTable({ roots, health }: { roots: Root[]; health: Health[] }) {
   const rows = roots.map(root => ({ ...root, ...health.find(h => h.root_id === root.id)! }));
@@ -21,7 +26,7 @@ export function RootTable({ roots, health }: { roots: Root[]; health: Health[] }
     <Table rowKey="id" dataSource={rows} pagination={false} columns={[
       { title: "来源", render: (_, root) => <span className="source">{names[root.harness]}</span>, width: 92 },
       { title: "登记路径 / 根目录 ID", render: (_, root) => <>
-        <div className="break">{root.path}</div>
+        <div className="break"><SourcePath path={root.path}/></div>
         <Typography.Text type="secondary" code copyable={{ text: root.id }}>{short(root.id)}</Typography.Text>
       </> },
       { title: "状态", render: (_, h) => clean(h) ? <Tag color="success">已扫描</Tag> :
@@ -193,7 +198,7 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
   const conflict = entry.reasons.includes("open-conflict");
   const deferred = entry.reasons.length > 0;
   const item = context?.items.find(i => same(i, entry));
-  const targets = roots.filter(root => root.harness === "claude");
+  const targets = roots.filter(root => root.harness === "claude" && !wslLocation(root.path));
 
   useEffect(() => {
     let active = true;
@@ -286,7 +291,7 @@ function Source({ endpoint: e, roots, origin }: { endpoint: Endpoint; roots: Roo
       <ChevronDown size={16}/>
     </summary>
     <div className="endpoint-info">
-      {path && <div className="break root-path">{path}</div>}
+      {path && <div className="break root-path"><SourcePath path={path}/></div>}
       <div className="line source-id"><span>来源 ID</span>
         <Typography.Text copyable>{e.source_id}</Typography.Text>
       </div>

@@ -9,10 +9,12 @@ import {
 import { clean, client, compactPath, explain, selectState, wslLocation, type Client, type Root } from "./api";
 import { RootTable, Browser } from "./Library";
 import { Curator } from "./Curator";
+import { WslSources } from "./WslSources";
 import mark from "./mark.svg";
 import "./style.css";
 
 type Page = "memories" | "curation" | "conflicts" | "roots";
+const windows = /Windows/i.test(navigator.userAgent);
 const pages = {
   memories: { label: "记忆库", icon: <BookOpen /> },
   curation: { label: "记忆整理", icon: <ListFilter /> },
@@ -28,11 +30,13 @@ interface WorkspaceProps {
   dir: string;
   select: () => void;
   selectionError: string;
+  connect: boolean;
 }
 
-function Workspace({ dir, select, selectionError }: WorkspaceProps) {
+function Workspace({ dir, select, selectionError, connect }: WorkspaceProps) {
   const call = useMemo(() => client(dir), [dir]);
   const wsl = wslLocation(dir);
+  const [connecting, setConnecting] = useState(connect);
   const [compact, setCompact] = useState(false);
   const [roots, setRoots] = useState<Root[]>();
   const [selected, setSelected] = useState("");
@@ -117,6 +121,8 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
           }}/>
       </div>
       <div className="state">
+        {windows && !wsl && <Button className="connect-wsl" type="text" icon={<Terminal/>}
+          disabled={busy || !roots || !!fatal} onClick={() => setConnecting(true)}>接入 WSL 来源</Button>}
         <Tooltip title={wsl ? wsl.path : dir} placement="right">
           <button className="state-picker" aria-label="切换目录" disabled={busy} onClick={select}>
             {wsl ? <Terminal/> : <HardDrive/>}
@@ -147,7 +153,7 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
             </Button>
           </Tooltip>}
           <Tooltip title="刷新项目与状态"><Button type="text" aria-label="刷新" disabled={busy} icon={<RefreshCw />} onClick={reload}/></Tooltip>
-          <Button disabled={!project || !!fatal} loading={busy} onClick={scan} icon={<ScanLine/>}>扫描项目</Button>
+          <Button disabled={busy || !project || !!fatal} loading={busy} onClick={scan} icon={<ScanLine/>}>扫描项目</Button>
         </div>
       </header>
       <section className="content">
@@ -157,7 +163,7 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
         {fatal || failure ? <Alert type="error" showIcon title="读取状态目录失败" description={fatal || failure}
           action={<Button onClick={reload}>重试</Button>} />
           : roots && !project ? <div className="center"><Empty description="空库 · 尚未登记根目录">
-            使用 CLI 登记根目录后刷新，或切换到已有的状态目录。
+            {windows && !wsl ? "从侧栏接入 WSL 来源，也可以用 CLI 登记本地根目录。" : "使用 CLI 登记根目录后刷新，或切换到已有的状态目录。"}
           </Empty></div>
           : !data ? <div className="center"><Spin/></div>
           : page === "roots" ? <RootTable roots={local} health={data.health}/>
@@ -173,6 +179,17 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
               }} />}
       </section>
     </main>
+    {connecting && !wsl && roots && <WslSources call={call} roots={roots} dir={dir}
+      close={() => setConnecting(false)} reload={reload}
+      finish={(name, count, gap) => {
+        setConnecting(false);
+        setSelected(name);
+        setPage("memories");
+        setNotice(gap
+          ? { type: "warning", text: "已登记 WSL 来源。采集有缺口，请检查根目录状态。" }
+          : { type: "success", text: "已接入 WSL 来源，项目中共有 " + count + " 条记忆。" });
+        setRefresh(n => n + 1);
+      }}/>}
   </div>;
 }
 
@@ -192,13 +209,15 @@ function App() {
   const [session, setSession] = useState(0);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
-  async function select() {
+  const [connect, setConnect] = useState(false);
+  async function select(sources = false) {
     if (opening) return;
     setOpening(true);
     setError("");
     try {
-      const path = await selectState();
+      const path = await selectState(sources);
       if (path) {
+        setConnect(sources);
         setDir(path);
         setSession(n => n + 1);
       }
@@ -208,7 +227,7 @@ function App() {
       setOpening(false);
     }
   }
-  if (dir) return <Workspace dir={dir} key={session} select={select} selectionError={error}/>;
+  if (dir) return <Workspace dir={dir} key={session} select={() => select()} connect={connect} selectionError={error}/>;
   return <div className="welcome">
     <div className="center">
       <div className="intro">
@@ -216,12 +235,15 @@ function App() {
         <h1>打开本地记忆库</h1>
         <p>选择 CHM 状态目录，继续查看和管理项目记忆。</p>
         {error && <Alert type="error" showIcon title={error} />}
-        <Button size="large" loading={opening} type="primary" icon={<FolderOpen/>} onClick={select}>选择状态目录</Button>
+        <Button size="large" loading={opening} type="primary" icon={<FolderOpen/>} onClick={() => select()}>选择状态目录</Button>
         <small className="line"><ShieldCheck/>仅在本机处理。旧库会自动升级，请先备份。</small>
-        {/Windows/i.test(navigator.userAgent) && <div className="wsl-note">
-          <strong className="line"><Terminal/>打开 WSL 记忆库</strong>
-          将 Linux 版装到默认用户的 <code>~/.local/bin/chm</code>，在上方目录选择器中输入路径。
+        {windows && <div className="wsl-note">
+          <Button icon={<Terminal/>} disabled={opening} onClick={() => select(true)}>接入 WSL 来源</Button>
+          <div>先选择 Windows 本地状态目录，可用空文件夹。无需安装 Linux 版 CHM。</div>
+          <details><summary>单独打开已有 Linux 记忆库</summary>
+          需要发行版默认用户的 <code>~/.local/bin/chm</code>。点击「选择状态目录」并输入库路径。
           <code className="wsl-example">\\wsl.localhost\Ubuntu\home\alex\.chm</code>
+          </details>
         </div>}
       </div>
     </div>

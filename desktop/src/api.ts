@@ -91,10 +91,30 @@ export interface Publication extends Revision {
 }
 type Scoped = { project: string };
 type Id = { id: string };
+export interface WslLocation {
+  distribution: string;
+  workspace: string;
+  home: string;
+  claude: string;
+}
+export interface WslInventory {
+  candidates: (Omit<Root, "project"> & {
+    access: "read-only" | "inventory-only" | "sealed";
+    supported: number;
+    inventory_only: number;
+  })[];
+  warnings: [string, string][];
+  truncated: boolean;
+}
 
 // Each entry describes the arguments and JSON payload of one Rust request.
 interface Commands {
   roots: [object, { roots: Root[] }];
+  wslList: [object, { distributions: string[] }];
+  wslDiscover: [{ location: WslLocation }, { discovery: WslInventory; configured: boolean }];
+  initSystemKey: [object, { initialized: boolean }];
+  wslEnroll: [Scoped & { location: WslLocation; accept: string[] },
+    { management: { scan: { gaps: unknown[] }; items: Diagnosis[] } }];
   health: [Scoped, { items: Health[] }];
   search: [Scoped & { query: string }, { memories: Revision[] }];
   status: [Scoped & { names?: boolean }, { items: Endpoint[] }];
@@ -122,7 +142,7 @@ export function client(dir: string) {
 }
 
 export type Client = ReturnType<typeof client>;
-export const selectState = () => invoke<string | null>("select_state");
+export const selectState = (windowsSource = false) => invoke<string | null>("select_state", { windowsSource });
 
 // Display only. The native session owns routing and receives the picker path unchanged.
 export function wslLocation(dir: string) {
@@ -133,6 +153,7 @@ export function wslLocation(dir: string) {
 export const names = { dsh: "DSH", claude: "Claude", codex: "Codex" };
 const noFallback = "不会改用 Windows 版 CHM。";
 const messages: Record<string, string> = {
+  "windows-library-required": "接入 WSL 来源时，请选择 Windows 本地的 CHM 状态目录，可使用空文件夹。",
   "invalid-arguments": "当前 CHM 不支持此命令，请升级对应环境的 CLI。",
   "policy-changed": "召回设置已被其他人修改。请刷新后再次核对。",
   "capture-not-clean": "请先扫描并处理采集缺口，再分析正文。",
