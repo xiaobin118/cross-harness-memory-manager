@@ -93,8 +93,19 @@ export function client(dir: string) {
 export type Client = ReturnType<typeof client>;
 export const selectState = () => invoke<string | null>("select_state");
 
+// Display only. The native session owns routing and receives the picker path unchanged.
+export function wslLocation(dir: string) {
+  const match = /^\\\\(?:\?\\UNC\\)?(?:wsl\.localhost|wsl\$)\\([^\\]+)\\(.*)$/i.exec(dir.replaceAll("/", "\\"));
+  return match && { distro: match[1], path: "/" + match[2].replaceAll("\\", "/") };
+}
+
 export const names = { dsh: "DSH", claude: "Claude", codex: "Codex" };
+const noFallback = "不会改用 Windows 版 CHM。";
 const messages: Record<string, string> = {
+  "wsl-unavailable": "无法启动 WSL，请检查 WSL 和所选发行版是否可用。" + noFallback,
+  "wsl-cli-unavailable": "无法运行 Linux 版 CHM。请检查该发行版默认用户的 ~/.local/bin/chm 是否存在并具有执行权限。" + noFallback,
+  "wsl-invalid-path": "WSL 路径无效，请在目录选择器中输入完整的 WSL 共享路径。" + noFallback,
+  "wsl-state-unavailable": "无法打开 WSL 状态目录，请检查目录是否存在以及默认用户的访问权限。" + noFallback,
   "cli-unavailable": "找不到随应用安装的 CHM，请重新构建或安装桌面端。",
   "cli-protocol": "无法识别命令行返回的数据，请检查 CHM 版本。",
   "library-changed": "状态目录不可用，请重新打开。",

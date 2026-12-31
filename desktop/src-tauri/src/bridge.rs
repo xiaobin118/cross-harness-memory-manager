@@ -1,5 +1,8 @@
 use serde::Deserialize;
 use serde_json::Value;
+#[cfg(windows)]
+#[path = "../../../src/wsl_path.rs"]
+mod wsl_path;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -132,6 +135,17 @@ impl Request {
     }
 }
 
+pub fn target(dir: &Path) -> Result<Option<(String, String)>, String> {
+    #[cfg(windows)]
+    if let Some(guest) = wsl_path::selection(dir)? {
+        return Ok(Some(guest));
+    }
+    if !dir.is_dir() {
+        return Err("library-changed".into());
+    }
+    Ok(None)
+}
+
 impl Library {
     pub fn run(&mut self, dir: &Path, request: Request) -> Result<Value, String> {
         if dir != self.dir {
@@ -143,9 +157,7 @@ impl Library {
             }
             return Ok(Value::Null);
         }
-        if !dir.is_dir() {
-            return Err("library-changed".into());
-        }
+        let guest = target(&self.dir)?;
         if let Request::Apply { id } = &request
             && self.preview.take().as_ref() != Some(id)
         {
@@ -168,9 +180,20 @@ impl Library {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000); // CREATE_NO_WINDOW
         }
+        if let Some((distribution, state)) = &guest {
+            command.args([
+                "wsl",
+                "--distribution",
+                distribution,
+                "--",
+                "--require-existing-state",
+                "--state-dir",
+                state,
+            ]);
+        } else {
+            command.arg("--state-dir").arg(&self.dir);
+        }
         let result = command
-            .arg("--state-dir")
-            .arg(&self.dir)
             .args(["--json", "memory"])
             .args(request.args()?)
             .output()
@@ -182,6 +205,12 @@ impl Library {
             return Err("cli-protocol".into());
         }
         if !ok {
+            if guest.is_some()
+                && matches!(request, Request::Roots {})
+                && json["error"] == "root-unavailable"
+            {
+                return Err("wsl-state-unavailable".into());
+            }
             return Err(json["error"].as_str().unwrap_or("cli-protocol").into());
         }
         if let Request::Diff { id } = request {

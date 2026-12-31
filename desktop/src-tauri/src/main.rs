@@ -21,9 +21,10 @@ async fn select_state(session: tauri::State<'_, Session>) -> Result<Option<PathB
         return Ok(None);
     };
     let dir = folder.path().to_path_buf();
-    if !dir.is_absolute() || !dir.is_dir() || dir.to_str().is_none() {
+    if !dir.is_absolute() || dir.to_str().is_none() {
         return Err("invalid-input".into());
     }
+    bridge::target(&dir)?;
     // Tauri packages externalBin alongside the application. Never resolve
     // chm via PATH, the working directory or a webview-supplied path.
     let cli = std::env::current_exe()

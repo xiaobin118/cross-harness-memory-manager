@@ -4,9 +4,9 @@ import { Alert, Button, ConfigProvider, Empty, Menu, Spin, Tree, Tooltip } from 
 import zhCN from "antd/locale/zh_CN";
 import {
   BookOpen, ChevronRight, Database, FolderClosed, FolderOpen, Folders, GitPullRequest,
-  HardDrive, RefreshCw, ScanLine, ShieldCheck,
+  HardDrive, RefreshCw, ScanLine, ShieldCheck, Terminal,
 } from "lucide-react";
-import { clean, client, compactPath, explain, selectState, type Client, type Root } from "./api";
+import { clean, client, compactPath, explain, selectState, wslLocation, type Client, type Root } from "./api";
 import { RootTable, Browser } from "./Library";
 import mark from "./mark.svg";
 import "./style.css";
@@ -30,6 +30,7 @@ interface WorkspaceProps {
 
 function Workspace({ dir, select, selectionError }: WorkspaceProps) {
   const call = useMemo(() => client(dir), [dir]);
+  const wsl = wslLocation(dir);
   const [roots, setRoots] = useState<Root[]>();
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState<Page>("memories");
@@ -114,8 +115,13 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
           }}/>
       </div>
       <div className="state">
-        <div className="line"><HardDrive/>本地状态目录</div>
-        <Tooltip title={dir}><div className="path">{compactPath(dir, 2)}</div></Tooltip>
+        {wsl ? <>
+          <div className="line source"><Terminal/><span className="break">WSL · {wsl.distro}</span></div>
+          <Tooltip title={wsl.path}><code className="path linux-path">{wsl.path}</code></Tooltip>
+        </> : <>
+          <div className="line"><HardDrive/>本地状态目录</div>
+          <Tooltip title={dir}><div className="path">{compactPath(dir, 2)}</div></Tooltip>
+        </>}
         <Button block disabled={busy} icon={<FolderOpen />} onClick={select}>切换目录</Button>
       </div>
     </aside>
@@ -194,6 +200,11 @@ function App() {
         {error && <Alert type="error" showIcon title={error} />}
         <Button size="large" loading={opening} type="primary" icon={<FolderOpen/>} onClick={select}>选择状态目录</Button>
         <small className="line"><ShieldCheck/>仅在本机处理 · 打开旧库前请先备份，CLI 会自动升级</small>
+        {/Windows/i.test(navigator.userAgent) && <div className="wsl-note">
+          <strong className="line"><Terminal/>打开 WSL 记忆库</strong>
+          在目标发行版中，将 Linux 版 CHM 安装到默认用户的 <code>~/.local/bin/chm</code>。然后在目录选择器中输入状态目录的 UNC 路径，例如
+          <code className="wsl-example">\\wsl.localhost\Ubuntu\home\alex\.chm</code>
+        </div>}
       </div>
     </div>
   </div>;
