@@ -227,6 +227,8 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 
 ## 让 Agent 发现和管理记忆
 
+**让 Agent 主动整理。** 登记并扫描后，用 `chm --state-dir STATE --json memory agent curate --project orchard` 查看每条记忆的版本、最近签名工具读取、重要性和休眠状态。命令只输出元数据。授权正文后可以在本机提取摘要、查找中英文语义重复、检查过期标记。按项目开启 7 天或 30 天休眠后，闲置记忆会退出自动召回，仍能手动搜索和恢复。详见[主动整理、反馈排序与可恢复遗忘](docs/memory-curation.md)。
+
 在项目目录运行 `chm --json memory discover`，可以查看当前 DSH 项目、Claude Code 各项目及 Codex 的候选记忆目录。传 `--workspace "工作区路径"` 还可以查找子项目。发现只查看目录和文件元数据，不读正文、不登记、不创建状态库。
 
 要交给当前 Agent 操作，把 [chm-memory 技能](integrations/skills/chm-memory/SKILL.md) 提供给能运行本地命令的 Agent。可以直接发出下面的请求。

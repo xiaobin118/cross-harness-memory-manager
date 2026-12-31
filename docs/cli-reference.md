@@ -34,6 +34,8 @@ Codex 根及其 `rollout_summaries` 目录不能同时登记给其他适配器�
 
 ## 按当前任务召回
 
+通过 `chm --state-dir STATE --json memory agent curate --project demo` 查看本项目可审阅版本、最近有效签名读取、重要性和休眠状态，不返回正文。可选的 `recall.json` 顶层 `curation` 策略在自动召回的条数限制之前生效。详见[按项目启用和恢复](memory-curation.md)。
+
 先配置[状态目录中的项目映射和可选全局版本](shared-recall.md)。本命令使用绝对路径的 `STATE`，始终输出 JSON。省略 `--cwd` 时使用当前工作目录。
 
 ```sh
