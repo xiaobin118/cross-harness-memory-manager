@@ -1,14 +1,11 @@
 //! Windows transport only. Linux CHM owns the database, adapters and keyring.
-use crate::wsl_path::distribution;
+use chm::{wsl_path::distribution, wsl_sources::launcher};
 use clap::Args;
 use std::{
-    ffi::OsString,
     io::Write,
-    os::windows::ffi::OsStringExt,
     path::PathBuf,
     process::{Command, ExitCode, Stdio},
 };
-use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 #[derive(Args)]
 pub struct Wsl {
@@ -36,15 +33,6 @@ fn absolute(path: &str) -> Result<String, &'static str> {
         return Err("use an absolute Linux path");
     }
     Ok(path.to_string())
-}
-
-// Never search PATH or the project directory for the Windows launcher.
-fn launcher() -> Option<PathBuf> {
-    let mut path = [0u16; 32768];
-    // SAFETY: the API receives the writable array and its capacity in UTF-16 units.
-    let n = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32) } as usize;
-    (n > 0 && n < path.len())
-        .then(|| PathBuf::from(OsString::from_wide(&path[..n])).join("wsl.exe"))
 }
 
 impl Wsl {

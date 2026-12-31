@@ -48,6 +48,12 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Memory {
+    /// Enumerate WSL distributions available to this Windows user.
+    #[cfg(windows)]
+    WslList,
+    /// Explicitly provision a fresh Windows credential for an unconfigured library.
+    #[cfg(windows)]
+    InitSystemKey,
     /// Recall approved project memories for a task. Read-only, always JSON.
     Recall {
         /// Working directory resolved against the trusted state/recall.json.
@@ -483,7 +489,7 @@ impl Cli {
             }
             return Some(target.run(&flags));
         }
-        if !matches!(crate::wsl_path::selection(&self.state_dir), Ok(None)) {
+        if !matches!(chm::wsl_path::selection(&self.state_dir), Ok(None)) {
             if self.json_errors() {
                 crate::json_error("wsl-invalid-path");
             } else {
@@ -575,6 +581,10 @@ impl Cli {
             std::io::stdout().lock().write_all(&bytes)?;
             return Ok(());
         }
+        #[cfg(windows)]
+        if let Memory::WslList = command {
+            return self.print_result("distributions", chm::wsl_sources::distributions()?);
+        }
         if let Memory::Discover { locations, files } = command {
             return self.print_result("discovery", locations.discover(*files)?);
         }
@@ -601,6 +611,14 @@ impl Cli {
         // the requested scan is limited to a different project.
         if roots.iter().any(|root| state.starts_with(root.path())) {
             return Err(Error::InvalidInput);
+        }
+        #[cfg(windows)]
+        if let Memory::InitSystemKey = command {
+            if self.key_stdin || !matches!(chm::wsl_path::selection(&state), Ok(None)) {
+                return Err(Error::InvalidInput);
+            }
+            crate::pipe_key::init_system_key(&state)?;
+            return self.print_result("initialized", true);
         }
         // Ingress must remain available even when opening the central store
         // would fail. The collector opens it only when delivery is attempted.
@@ -808,6 +826,10 @@ impl Cli {
         }
         let mut store = Store::open(&state.join("memory.sqlite3"), &vault)?;
         let memories = match command {
+            #[cfg(windows)]
+            Memory::WslList | Memory::InitSystemKey => {
+                unreachable!("handled before opening the store")
+            }
             Memory::Recall { .. }
             | Memory::Discover { .. }
             | Memory::Root(_)

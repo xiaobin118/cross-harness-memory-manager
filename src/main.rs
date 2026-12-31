@@ -4,8 +4,6 @@ mod context_output;
 mod pipe_key;
 #[cfg(windows)]
 mod wsl;
-#[cfg(windows)]
-mod wsl_path;
 
 use clap::Parser;
 use std::process::ExitCode;

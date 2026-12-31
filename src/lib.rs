@@ -11,6 +11,10 @@ pub mod review;
 pub mod store;
 pub mod vault;
 pub mod watch;
+#[cfg(windows)]
+pub mod wsl_path;
+#[cfg(windows)]
+pub mod wsl_sources;
 
 use thiserror::Error;
 
@@ -18,6 +22,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("WSL or the selected distribution is unavailable")]
+    WslUnavailable,
     #[error("recall policy changed, reload the project before editing")]
     PolicyChanged,
     #[error("local curation environment, selection or model unavailable")]
@@ -84,6 +90,7 @@ impl From<rusqlite::Error> for Error {
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::WslUnavailable => "wsl-unavailable",
             Self::PolicyChanged => "policy-changed",
             Self::AnalysisUnavailable => "analysis-unavailable",
             Self::AgentDenied => "agent-denied",

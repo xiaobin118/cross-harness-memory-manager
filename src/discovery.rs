@@ -14,6 +14,14 @@ use std::{
 
 #[derive(clap::Args)]
 pub struct Locations {
+    /// Discover guest sources for a Windows state directory, without Linux CHM.
+    #[cfg(windows)]
+    #[arg(long, value_name = "DISTRIBUTION")]
+    wsl: Option<String>,
+    /// Explicit Linux home for custom installations and isolated fixtures.
+    #[cfg(windows)]
+    #[arg(long, requires = "wsl", value_name = "LINUX_PATH")]
+    wsl_home: Option<String>,
     /// Search these workspaces for DSH projects. Defaults to the current project only.
     #[arg(long, value_name = "DIR")]
     workspace: Vec<PathBuf>,
@@ -212,14 +220,55 @@ impl Inventory {
 impl Locations {
     pub fn discover(&self, files: bool) -> Result<Inventory> {
         let mut out = Inventory::default();
-        if let Some(dir) = out.base("DSH_HOME", ".dsh") {
+        #[cfg(windows)]
+        if let Some(name) = &self.wsl {
+            let guest = crate::wsl_sources::Guest::resolve(name, self.wsl_home.as_deref())?;
+            let dirs = |paths: &[PathBuf]| {
+                paths
+                    .iter()
+                    .map(|p| guest.resolve_path(p))
+                    .collect::<Result<Vec<_>>>()
+            };
+            let mut workspaces = dirs(&self.workspace)?;
+            if workspaces.is_empty() {
+                workspaces.push(guest.home.clone());
+            }
+            return self.inventory(
+                out,
+                files,
+                [
+                    Some(guest.home.join(".dsh")),
+                    Some(guest.home.join(".codex")),
+                    Some(guest.home.join(".claude")),
+                ],
+                &workspaces,
+                &dirs(&self.claude_memory)?,
+            );
+        }
+        let dirs = [
+            out.base("DSH_HOME", ".dsh"),
+            out.base("CODEX_HOME", ".codex"),
+            out.base("CLAUDE_CONFIG_DIR", ".claude"),
+        ];
+        self.inventory(out, files, dirs, &self.workspace, &self.claude_memory)
+    }
+
+    fn inventory(
+        &self,
+        mut out: Inventory,
+        files: bool,
+        [dsh, codex, claude]: [Option<PathBuf>; 3],
+        workspaces: &[PathBuf],
+        custom: &[PathBuf],
+    ) -> Result<Inventory> {
+        if let Some(dir) = dsh {
             out.probe(Harness::Dsh, dir.join("memory"), "dsh-global", files);
         }
-        if let Some(dir) = out.base("CODEX_HOME", ".codex") {
+        if let Some(dir) = codex {
             out.probe(Harness::Codex, dir.join("memories"), "codex-home", files);
         }
         const MAX_ENTRIES: usize = 4096;
-        if let Some(dir) = out.base("CLAUDE_CONFIG_DIR", ".claude") {
+        if let Some(dir) = claude {
             let mut budget = MAX_ENTRIES;
             for project in out.children(&dir.join("projects"), "claude-project", &mut budget) {
                 out.probe(
@@ -230,14 +279,14 @@ impl Locations {
                 );
             }
         }
-        for dir in &self.claude_memory {
+        for dir in custom {
             out.probe(Harness::Claude, dir.clone(), "claude-custom", files);
         }
         let mut budget = MAX_ENTRIES;
-        if self.workspace.is_empty() {
+        if workspaces.is_empty() {
             out.projects(&env::current_dir()?, 0, &mut budget, files);
         } else {
-            for dir in &self.workspace {
+            for dir in workspaces {
                 match model::check_components(dir) {
                     Ok(true) if dir.is_dir() => out.projects(dir, self.depth, &mut budget, files),
                     Ok(_) => {

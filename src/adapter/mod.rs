@@ -17,14 +17,64 @@ use std::time::Duration;
 
 pub(crate) fn open_root(root: &RegisteredRoot) -> Result<Dir> {
     root.validate_identity()?;
+    #[cfg(windows)]
+    let guest = crate::wsl_path::selection(root.path())
+        .ok()
+        .flatten()
+        .is_some();
+    #[cfg(windows)]
+    if guest && !crate::model::check_components(root.path())? {
+        return Err(Error::RootUnavailable);
+    }
     let dir = Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())
         .map_err(|_| Error::RootUnavailable)?;
     let actual = dunce::canonicalize(root.path()).map_err(|_| Error::RootUnavailable)?;
     if actual != root.path() {
         return Err(Error::UnsafePath);
     }
+    #[cfg(windows)]
+    if guest {
+        std::fs::read_dir(root.path()).map_err(|_| Error::RootUnavailable)?;
+        return Ok(dir);
+    }
     dir.entries().map_err(|_| Error::RootUnavailable)?;
     Ok(dir)
+}
+
+// cap-std enumerates "dir/." on Windows. The WSL redirector rejects that
+// spelling. Enumerate names only, verify the directory before and after,
+// and still open every child through the checked directory capability.
+fn names(dir: &Dir, path: &Path) -> Result<Vec<std::ffi::OsString>> {
+    #[cfg(windows)]
+    if crate::wsl_path::selection(path).ok().flatten().is_some() {
+        let expected = file_key(&dir.try_clone()?.into_std_file())?;
+        let verify = || -> Result<()> {
+            if !crate::model::check_components(path)? {
+                return Err(Error::Unstable);
+            }
+            let latest = Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+            if file_key(&latest.into_std_file())? != expected {
+                return Err(Error::Unstable);
+            }
+            Ok(())
+        };
+        verify()?;
+        let mut entries = Vec::new();
+        for item in std::fs::read_dir(path)? {
+            let name = item?.file_name();
+            if name.to_string_lossy().contains([':', '\\', '/']) {
+                return Err(Error::UnsafePath);
+            }
+            entries.push(name);
+        }
+        verify()?;
+        return Ok(entries);
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+    dir.entries()?
+        .map(|entry| Ok(entry.map_err(item_error)?.file_name()))
+        .collect()
 }
 
 fn item_error(err: io::Error) -> Error {
@@ -183,13 +233,14 @@ fn discover_once(
 ) -> Result<Discovery> {
     let dir = open_root(root)?;
     let mut paths = Vec::new();
-    for entry in dir.entries().map_err(|_| Error::RootUnavailable)? {
-        let path = std::path::PathBuf::from(entry.map_err(item_error)?.file_name());
+    for entry in names(&dir, root.path())? {
+        let path = std::path::PathBuf::from(entry);
         let meta = checked_metadata(&dir, &path)?;
         if meta.is_dir() {
             if root.harness == Harness::Codex && path == Path::new(CODEX_SUMMARIES) {
-                for file in dir.read_dir(&path).map_err(item_error)? {
-                    let child = path.join(file.map_err(item_error)?.file_name());
+                let subdir = dir.open_dir(&path).map_err(item_error)?;
+                for file in names(&subdir, &root.path().join(&path))? {
+                    let child = path.join(file);
                     if checked_metadata(&dir, &child)?.is_file() {
                         paths.push(child);
                     }

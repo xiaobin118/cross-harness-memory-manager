@@ -6,6 +6,12 @@ pub(super) const TARGET: &str = "shared.md";
 impl Binding {
     /// The caller must establish ownership explicitly. Discovery never grants it.
     pub fn manager_owned(root: &RegisteredRoot, path: &str) -> Result<Self> {
+        // Windows ACL replacement cannot preserve Linux ownership and mode.
+        // A WSL share is an input, never a Windows publication target.
+        #[cfg(windows)]
+        if !matches!(crate::wsl_path::selection(root.path()), Ok(None)) {
+            return Err(Error::ProjectionDenied);
+        }
         if root.harness != Harness::Claude || path != TARGET {
             return Err(Error::InventoryOnly);
         }

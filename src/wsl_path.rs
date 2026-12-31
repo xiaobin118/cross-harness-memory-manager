@@ -1,5 +1,5 @@
 //! Shared by the Windows sidecar and native directory picker.
-//! Only translate a WSL UNC selection. Never canonicalize it on Windows.
+//! State selections use the Linux CLI. Source selections use Windows file access.
 use std::path::Path;
 
 pub fn distribution(name: &str) -> Result<String, &'static str> {

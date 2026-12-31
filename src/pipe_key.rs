@@ -53,7 +53,10 @@ fn read_secret() -> Result<Zeroizing<[u8; 32]>> {
 
 // Never silently assign a new key when the marker of an existing sealed
 // vault has been lost, or overwrite an ID initialized by another process.
-fn initialize(state: &Path, marker: &str) -> Result<()> {
+fn check_unconfigured(state: &Path) -> Result<()> {
+    if state.join("key-id").try_exists()? {
+        return Err(Error::KeyUnavailable);
+    }
     match fs::read_dir(state.join("vault")) {
         Ok(entries) => {
             for entry in entries {
@@ -65,6 +68,29 @@ fn initialize(state: &Path, marker: &str) -> Result<()> {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn init_system_key(state: &Path) -> Result<()> {
+    check_unconfigured(state)?;
+    let marker = SystemKeys.provision()?;
+    if let Err(error) = initialize(state, &marker) {
+        // A sync failure after publication must never destroy the active key.
+        let installed = fs::read_to_string(state.join("key-id"));
+        if (matches!(&installed, Ok(id) if id.trim() != marker)
+            || matches!(&installed, Err(e) if e.kind() == ErrorKind::NotFound))
+            && let Ok(entry) = keyring::Entry::new(chm::keys::SERVICE, &marker)
+        {
+            let _ = entry.delete_credential();
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn initialize(state: &Path, marker: &str) -> Result<()> {
+    check_unconfigured(state)?;
     let mut tmp = NamedTempFile::new_in(state)?;
     tmp.write_all(marker.as_bytes())?;
     tmp.as_file().sync_all()?;
@@ -115,4 +141,26 @@ pub fn open_vault(state: &Path, key_stdin: bool) -> Result<Vault<impl KeyProvide
             secret,
         },
     )
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn explicit_setup_preserves_existing_markers_and_orphaned_sealed_data() {
+    // This test binary uses no real credentials.
+    keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path();
+    init_system_key(state).unwrap();
+    let marker = fs::read_to_string(state.join("key-id")).unwrap();
+    assert_eq!(marker.len(), 32);
+    assert!(matches!(init_system_key(state), Err(Error::KeyUnavailable)));
+    assert_eq!(fs::read_to_string(state.join("key-id")).unwrap(), marker);
+    let lost = tempfile::tempdir().unwrap();
+    fs::create_dir(lost.path().join("vault")).unwrap();
+    fs::write(lost.path().join("vault/sealed-test"), b"fixture").unwrap();
+    assert!(matches!(
+        init_system_key(lost.path()),
+        Err(Error::KeyUnavailable)
+    ));
+    assert!(!lost.path().join("key-id").exists());
 }
