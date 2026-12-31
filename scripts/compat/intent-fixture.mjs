@@ -12,7 +12,7 @@ const notes = [
   ['private','另一个项目的独有提示','background',['attention','events','react']],
 ];
 
-export async function intentFixture(chm,{dir,env,project},{sharedMath=false}={}) {
+export async function intentFixture(chm,{dir,env,project},{sharedMath=false,details={}}={}) {
   const state = join(dir,'state');
   async function cli(...args) {
     const result = await run(chm,['--state-dir',state,'--json','memory',...args],{env,cwd:dir});
@@ -29,7 +29,8 @@ export async function intentFixture(chm,{dir,env,project},{sharedMath=false}={})
   for (const [name,hint,kind,topics] of notes) {
     const owner = name === 'private' || (sharedMath && name === 'math') ? 'B' : 'A';
     const filename = name === 'private' && !sharedMath ? 'math.md' : name + '.md';
-    await writeFile(join(dir,owner,filename),'intentfixture-' + name + ' ' + hint + '。安装插件。');
+    await writeFile(join(dir,owner,filename),
+      'intentfixture-' + name + ' ' + hint + '。' + (details[name] ?? '') + '安装插件。');
     const {items,gaps} = await cli('scan','--project',owner);
     assert.deepEqual(gaps,[]);
     const created = items.filter(i => i.action === 'created');
