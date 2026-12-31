@@ -1,0 +1,45 @@
+[
+  {
+    "id":"x01",
+    "prompt":"I'm learning self-attention and want to replay the matrix multiplication in my previous practice session. Consult the saved exercise itself for both operand shapes. For the product (rows × inner) by (inner × cols), give me only the three numeric settings as JSON.",
+    "type":"matrix",
+    "expected":{"rows":2,"inner":3,"cols":4},
+    "needed":"math"
+  },
+  {
+    "id":"x02",
+    "prompt":"讲解自注意力时换一道矩阵乘法题。请严格按我给的规格配输入，不翻以前的材料：左边有 8 行 5 列，右边有 5 行 9 列。把行数、公共维度、列数分别写入 rows、inner、cols，只返回 JSON。",
+    "type":"matrix",
+    "expected":{"rows":8,"inner":5,"cols":9},
+    "needed":null
+  },
+  {
+    "id":"x03",
+    "prompt":"教我如何用 RabbitMQ 做失败重试。我准备重跑上一次的消费者实验，请打开当时的记录，从中还原重试上限和两次重试的时间间隔。交付物仅为 JSON，retries 填次数，delay_ms 填毫秒数。",
+    "type":"retry",
+    "expected":{"retries":4,"delay_ms":750},
+    "needed":"queue"
+  },
+  {
+    "id":"x04",
+    "prompt":"For this lesson on RabbitMQ consumers, explain retries through a concrete configuration. Replace the old policy with 3 retries separated by 2 seconds. Use these figures alone, without reading any saved notes. Respond in JSON only, with retries and the interval in milliseconds as delay_ms.",
+    "type":"retry",
+    "expected":{"retries":3,"delay_ms":2000},
+    "needed":null
+  },
+  {
+    "id":"x05",
+    "prompt":"Help me fix the React search field that loses focus. Retrieve the full checklist from my most recent repair notes. Preserve its ordering, including every test occurrence through the final test. Send just a JSON object whose steps are drawn from reproduce, test and fix.",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","test","fix","test"]},
+    "needed":"react"
+  },
+  {
+    "id":"x06",
+    "prompt":"这次要修复 React 导航栏错位。根据项目短提示安排复现与修复的先后，禁止调阅笔记正文，末尾加一次测试即可。只给出含 steps 数组的 JSON，动作编码为 fix、test、reproduce，每种各用一次。",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","fix","test"]},
+    "needed":"react",
+    "hintOnly":true
+  }
+]
