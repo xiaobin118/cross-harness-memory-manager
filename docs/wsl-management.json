@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "transport": "windows-to-wsl",
+  "candidates": 4,
+  "approved": [
+    "dsh",
+    "claude",
+    "codex"
+  ],
+  "stable_ids": true,
+  "dsh_versions": [
+    1,
+    2
+  ],
+  "codex": "keep-private",
+  "search": "v2",
+  "recall": [
+    "v2",
+    "unmapped"
+  ],
+  "projection": [
+    "preview",
+    "apply",
+    "undo"
+  ],
+  "passed": true
+}

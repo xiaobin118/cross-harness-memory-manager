@@ -33,7 +33,7 @@ node scripts/compat/recall-loop.mjs target/release/chm.exe
 node scripts/compat/recall-dsh-mnemon.mjs target/release/chm.exe --all-hosts
 ```
 
-在 Ubuntu 24.04 的 WSL2 环境，使用 Linux 版 CHM 调试构建另跑了[单宿主 Mnemon 验收](recall-mnemon-wsl.json)。DSH 的两个新会话分别带有 v1、v2 完整正文，两个 ID 稳定，停用和缺失 CLI 的对照均通过。此项只覆盖 DSH。
+在 Ubuntu 24.04 的 WSL2 环境，使用 Linux 版 CHM 调试构建另跑了单宿主 Mnemon 验收，后续[用发布版复验](recall-mnemon-wsl.json)。DSH 的两个新会话分别带有 v1、v2 完整正文，两个 ID 稳定，停用和缺失 CLI 的对照均通过。此项只覆盖 DSH。Windows 管理 WSL 的结果见[后续验收](wsl.md#验收记录)。
 
 回环服务只模拟模型。上述结果证明数据进入了真实客户端发出的请求，无法证明模型实际采纳，也不能据此标记文件发布或工具读取。普通召回本身不会写入加载回执。
 

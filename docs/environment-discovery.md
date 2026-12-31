@@ -4,6 +4,8 @@
 
 ## 接入 Agent
 
+如果当前 Agent 在 Windows、宿主在 WSL，先按[WSL 指南](wsl.md)固定发行版和状态目录，将下文的 `chm` 替换为 `chm.exe wsl --distribution Ubuntu --`。状态、工作区和根目录均使用 Linux 绝对路径。当前 Agent 已在 WSL 内时可直接调用 Linux CLI。
+
 按 [README](../README.md#构建-cli) 构建，让 Agent 能运行这个版本的 `chm`。可以在对话里指定 [SKILL.md](../integrations/skills/chm-memory/SKILL.md) 的完整路径，也可以将整个 `integrations/skills/chm-memory` 目录复制到目标项目的技能目录。
 
 | 宿主 | 项目内放置位置 | 调用方式 |

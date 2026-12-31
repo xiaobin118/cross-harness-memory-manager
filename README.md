@@ -2,11 +2,15 @@
 
 `chm` 把 DeepSeek Harness（DSH）、Claude Code 和 Codex 的记忆汇集到本机。比如你在 DSH 中记下发布步骤，扫描后，Claude Code 和 Codex 就能在同一项目的新任务中自动读到对应版本。你也可以在桌面窗口中按项目检索、核对来源、预览回写和撤销。
 
-**选一个入口**　[桌面应用与截图](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
+**选一个入口**　[桌面应用与截图](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
 
 [快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
 
 > **已有旧库？** 首次正常打开中央库会自动升级到 schema v7，旧版 CLI 无法读取升级后的库。请先停止旧进程，备份整个状态目录和独立发送端，确认密钥可恢复。先升级接收端，再升级发送模块。以下练习使用全新的临时目录。
+
+## 从 Windows 连接 WSL
+
+在所选发行版默认用户的 `~/.local/bin/chm` 安装同版本 Linux CLI 后，从 PowerShell 执行 `chm.exe wsl -d Ubuntu -- --json memory discover --workspace /home/me/work`。将示例路径换为你的 Linux 工作区。核对候选目录后再批准采集。桌面端可直接选择已有状态目录，例如 `\\wsl.localhost\Ubuntu\home\me\.chm`。库和凭据保留在该发行版中。详见[安装、首次登记和 Agent 使用方法](docs/wsl.md)。
 
 ## 快速开始
 

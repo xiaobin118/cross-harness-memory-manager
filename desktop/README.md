@@ -2,6 +2,10 @@
 
 桌面端打开已有的 CHM 状态目录。首次打开旧库会沿用 CLI 的升级流程，请先按[升级说明](../docs/feedback-termination.md)备份。试用时可以按[快速开始](../README.md)准备临时项目，在同一项目分别登记 DSH 和独立的 Claude 根目录。
 
+## 在 Windows 打开 WSL 记忆库
+
+先[安装发行版内的 Linux CLI 并登记项目](../docs/wsl.md)。点击「选择状态目录」，输入例如 `\\wsl.localhost\Ubuntu\home\me\.chm` 或 `\\wsl$\Ubuntu\home\me\.chm`。检查侧栏中的发行版和 Linux 状态目录。所有操作交由该发行版默认用户的 `~/.local/bin/chm` 执行。切换库需要重新预览回写。管道密钥库请使用 CLI。
+
 ## 本地启动
 
 准备 Rust stable、Node.js 24 和 npm。Windows 需要 MSVC C++ 构建工具与 WebView2。Linux 需要 WebKitGTK 4.1、GTK 3 等 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)，以及 CHM 使用的系统凭据服务与 OpenSSL 构建工具。以下命令从仓库根目录开始运行。在禁用 PowerShell 脚本的机器上可将 npm 和 npx 写成 npm.cmd 和 npx.cmd。

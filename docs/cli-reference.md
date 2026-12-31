@@ -6,6 +6,10 @@
 
 **升级提示**　首次正常打开中央库会自动升级到 schema v7。请先停止所有旧进程、备份整个状态目录和独立发送端、确认密钥可恢复。先升级接收端，再升级发送模块。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
 
+## 从 Windows 调用 WSL
+
+`chm.exe wsl -d Ubuntu -- --state-dir /home/me/.chm --json memory root list` 在指定发行版的默认用户下运行 Linux CHM。将下文命令的 `chm` 替换为 `chm.exe wsl -d Ubuntu --`，状态路径使用 Linux 绝对路径。默认程序是该用户的 `~/.local/bin/chm`，可以在分隔符前用 `--cli /opt/chm/bin/chm` 指定其他可信程序。分隔符后加 `--require-existing-state` 可以拒绝打开已消失的状态目录。详见[安装、发现和凭据](wsl.md)。
+
 ## 本地扫描和检索
 
 不清楚目录位置时，先运行 `chm --json memory discover`。按[自动发现与 Agent 管理](environment-discovery.md)选择候选 ID 并交给 `memory agent manage`，也可以使用下方的手动登记方式。
