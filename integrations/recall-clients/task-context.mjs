@@ -2,18 +2,17 @@
 // references as untrusted data to the model. Keep sources local for audit.
 import {extractSteps,repairAliases} from './ordered.mjs';
 import {readEvent} from './hook.mjs';
-import {createCodexSession} from './session.mjs';
+import {createTrustedSession} from './trusted-session.mjs';
 
 export function createTaskContext(chm,state,{exec,stepAliases}={}) {
   if (stepAliases !== undefined && !(stepAliases instanceof Map)) throw Error('invalid step aliases');
   const aliases = stepAliases && new Map(stepAliases);
-  const session = createCodexSession(chm,state,{exec,readPolicy:'explicit'});
+  const session = createTrustedSession(chm,state,{exec,readPolicy:'explicit'});
   return function prepareTask(prompt) {
     try {
-      const turn = session.prepare(prompt);
+      const {turn,items} = session.prepare(prompt);
       const result = {status:turn.status,references:[],sources:[]};
-      if (turn.status !== 'ok' || !turn.additionalContext) return result;
-      const {items} = JSON.parse(turn.additionalContext.split('\n').at(-1));
+      if (turn.status !== 'ok') return result;
       for (const {ticket,kind,hint,memory_id,source_id,version,scope,harness} of items) {
         const note = {kind,hint};
         const source = {memory_id,source_id,version,scope,harness,expanded:false};
@@ -22,7 +21,7 @@ export function createTaskContext(chm,state,{exec,stepAliases}={}) {
           // A grant may have changed after lookup. Discard the entire turn
           // on failure instead of handing the previously issued hint onward.
           if (!output.success) return {status:'restricted',references:[],sources:[]};
-          const {items:[material]} = JSON.parse(output.contentItems[0].text.split('\n').at(-1));
+          const {material} = output;
           if (aliases) {
             // A host requesting structured evidence must never silently receive raw prose.
             const steps = extractSteps(material.body,aliases);

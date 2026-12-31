@@ -92,6 +92,20 @@ test('reject extra fields, unknown tickets and stale turn data without spawning'
   assert.equal(calls.length,2);
 });
 
+test('structured exchange fields stay inside the host on success and denial', () => {
+  const {session} = mock(reply(math),reply({...note,internal:'private diagnostic'}));
+  const turn = session.prepare('teach');
+  assert.deepEqual(Object.keys(turn).sort(),['additionalContext','status','tickets']);
+  const result = session.call({ticket});
+  assert.deepEqual(Object.keys(result).sort(),['contentItems','success']);
+  assert.equal(result.success,true);
+  assert.doesNotMatch(JSON.stringify(result),/private diagnostic/);
+  session.reset();
+  assert.deepEqual(session.call({ticket}),{
+    success:false,contentItems:[{type:'inputText',text:'CHM recall · restricted'}],
+  });
+});
+
 test('wrong or unavailable expansion never delivers a body and invalidates the ticket', () => {
   for (const failed of [reply(),reply({...note,version:2}),reply({...note,source_id:'new'}),
     reply({...note,scope:'global'}),{status:1,stderr:'private diagnostic'}]) {
