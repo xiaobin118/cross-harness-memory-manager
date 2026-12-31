@@ -1,0 +1,345 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "server_sha256": "cf2ff071a85389487b5fb0963cf40074fe8bd8e09d7466b8e02125df7ceb2e91",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "retries": 1,
+  "both_correct": {
+    "raw": 1,
+    "ordered": 4
+  },
+  "summary": {
+    "raw": {
+      "passed": 4,
+      "grounded": 4,
+      "reads": 8,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 0,
+      "tokens": 1682
+    },
+    "ordered": {
+      "passed": 8,
+      "grounded": 8,
+      "reads": 8,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 0,
+      "tokens": 1742
+    }
+  },
+  "rows": [
+    {
+      "id": "s01",
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 174,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "fix",
+          "test"
+        ],
+        "prompt_tokens": 155,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s01-s03",
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "test",
+          "fix",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 159,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "test",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 178,
+        "completion_tokens": 35,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s02",
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "fix",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 154,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 171,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s02-s04",
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 175,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "fix",
+          "test",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 158,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s03",
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 185,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "test",
+          "fix",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 166,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "test",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s03-s01",
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "fix",
+          "test"
+        ],
+        "prompt_tokens": 351,
+        "completion_tokens": 34,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test"
+          ]
+        },
+        "initial": {
+          "prompt_tokens": 162,
+          "completion_tokens": 16,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "test",
+              "fix"
+            ]
+          }
+        }
+      },
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 181,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s04",
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "test",
+          "fix",
+          "test",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 160,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 177,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s04-s02",
+      "raw": {
+        "delivered": "copy",
+        "prompt_tokens": 173,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "copy",
+        "evidence": [
+          "reproduce",
+          "fix",
+          "test",
+          "test"
+        ],
+        "prompt_tokens": 156,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      }
+    }
+  ]
+}

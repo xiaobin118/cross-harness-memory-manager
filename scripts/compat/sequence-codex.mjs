@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {isolated} from './common.mjs';
 import {intentFixture,outcomeDetails} from './intent-fixture.mjs';
 import {inspectCodexHints} from './recall-clients.mjs';
-import {cases} from './sequence-trial.mjs';
+import {cases} from './evaluation/inputs.mjs';
 
 async function probe(paths) {
   assert.equal(process.argv.length,3);

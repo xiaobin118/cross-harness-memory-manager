@@ -51,3 +51,29 @@ test('swapping a note changes the required answer for exactly the same prompt',a
   }));
   assert.deepEqual(bothCorrect(groups,constant),{raw:0,ordered:0});
 });
+
+test('verified swaps preserve the baseline and account for every extra call',async () => {
+  const {contrasts} = await import('./evaluation/inputs.mjs');
+  const {bothCorrect} = await import('./evaluation/scoring.mjs');
+  const groups = await contrasts();
+  const report = async name => JSON.parse(await readFile(new URL('../../docs/sequence-'+name+'-windows.json',import.meta.url),'utf8'));
+  const before = await report('swap');
+  const after = await report('verified');
+  assert.equal(after.model_sha256,before.model_sha256);
+  assert.equal(after.server_sha256,before.server_sha256);
+  assert.deepEqual(score(groups.flat(),after.rows),after.summary);
+  assert.deepEqual(bothCorrect(groups,after.rows),after.both_correct);
+  const first = structuredClone(after.rows);
+  let retries = 0;
+  for (const {ordered} of first) {
+    if (!ordered.initial) continue;
+    retries++;
+    assert.notDeepEqual(ordered.initial.actual,{steps:ordered.evidence});
+    assert.ok(ordered.prompt_tokens > ordered.initial.prompt_tokens);
+    assert.ok(ordered.completion_tokens > ordered.initial.completion_tokens);
+    Object.assign(ordered,ordered.initial);
+    delete ordered.initial;
+  }
+  assert.deepEqual(first,before.rows);
+  assert.equal(after.retries,retries);
+});

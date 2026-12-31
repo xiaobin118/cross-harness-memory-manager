@@ -4,32 +4,17 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {isolated} from './common.mjs';
 import {sha256,withLocalModel} from './local-model.mjs';
-import {cases,pair,score} from './sequence-trial.mjs';
+import {pair} from './evaluation/checklist.mjs';
+import {contrasts} from './evaluation/inputs.mjs';
+import {score,bothCorrect} from './evaluation/scoring.mjs';
 
-export async function contrasts() {
-  const inputs = await cases();
-  return [2,3,0,1].map((other,i) => {
-    const original = inputs[i];
-    const {id,record,expected} = inputs[other];
-    assert.equal(original.mode,'copy');
-    assert.notDeepEqual(original.expected,expected);
-    return [original,{...original,id:original.id+'-'+id,record,expected}];
-  });
-}
-
-export function bothCorrect(groups,rows) {
-  assert.equal(rows.length,groups.length*2);
-  const totals = {raw:0,ordered:0};
-  for (const [i,group] of groups.entries()) {
-    const result = score(group,rows.slice(i*2,i*2+2));
-    for (const arm of Object.keys(totals)) totals[arm] += Number(result[arm].grounded === 2);
-  }
-  return totals;
-}
+// Preserve the programmatic entry points used by existing callers.
+export {contrasts,bothCorrect};
 
 async function run() {
-  assert.equal(process.argv.length,5);
-  const [chm,exe,model] = process.argv.slice(2).map(path => resolve(path));
+  const verifyCopy = process.argv[5] === '--verify-copy';
+  assert.equal(process.argv.length,verifyCopy ? 6 : 5);
+  const [chm,exe,model] = process.argv.slice(2,5).map(path => resolve(path));
   const groups = await contrasts();
   const rows = [];
   const server_sha256 = await sha256(exe);
@@ -38,7 +23,7 @@ async function run() {
     for (const [i,group] of groups.entries()) {
       const measured = [];
       for (const item of i%2 ? [...group].reverse() : group) {
-        const result = await pair(chm,item,ask,measured.length%2);
+        const result = await pair(chm,item,ask,measured.length%2,{verifyCopy});
         measured.push({id:item.id,...result});
       }
       if (i%2) measured.reverse();
@@ -47,6 +32,7 @@ async function run() {
     }
   }));
   return {platform:process.platform,node:process.version,server_sha256,model_sha256,
+    ...(verifyCopy ? {retries:rows.filter(r => r.ordered.initial).length} : {}),
     both_correct:bothCorrect(groups,rows),summary:score(groups.flat(),rows),rows};
 }
 
