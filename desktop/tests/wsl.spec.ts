@@ -34,6 +34,7 @@ test("WSL libraries show the Linux location and switch without carrying over con
     } });
   });
   await page.goto("/");
+  await page.getByText("单独打开已有 Linux 记忆库").click();
   await expect(page.getByText("~/.local/bin/chm")).toBeInViewport();
   await expect(page.getByText("\\\\wsl.localhost\\Ubuntu\\home\\alex\\.chm")).toBeInViewport();
   await page.getByRole("button", { name: "选择状态目录" }).click();
@@ -89,4 +90,52 @@ test("WSL failures explain recovery without falling back to Windows", async ({ p
   await retry.click();
   await expect(page.getByText(/无法打开 WSL 状态目录.*不会改用 Windows/)).toBeVisible();
   await expect(page.locator(".state")).toContainText("WSL · Ubuntu");
+});
+
+test("changing the selected distro clears previous candidates and key consent", async ({ page }) => {
+  const calls: string[] = [];
+  await page.exposeFunction("recordCall", (kind: string) => { calls.push(kind); });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI_INTERNALS__: {
+      invoke: async (cmd: string, args: { request: { kind: string; location: { distribution: string } } }) => {
+        if (cmd === "select_state") return "C:\\Lab\\.chm";
+        const { kind, location } = args.request;
+        await (window as unknown as { recordCall: (kind: string) => Promise<void> }).recordCall(kind);
+        switch (kind) {
+          case "roots": return { roots: [] };
+          case "wslList": return { distributions: ["Ubuntu", "Debian"] };
+          case "wslDiscover": return { configured: false, discovery: {
+            warnings: [], truncated: false, candidates: [{
+              harness: "codex", access: "sealed", supported: 1, inventory_only: 0,
+              id: location.distribution, path: "/home/" + location.distribution + "/.codex/memories",
+            }],
+          } };
+          default: throw "unexpected-command";
+        }
+      },
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "接入 WSL 来源" }).click();
+  const dialog = page.getByRole("dialog");
+  const find = dialog.getByRole("button", { name: "查找记忆" });
+  await expect(find).toBeDisabled();
+  for (const distribution of ["Ubuntu", "Debian"]) {
+    await dialog.locator(".ant-select").first().click();
+    await page.locator(".ant-select-item-option").filter({ hasText: distribution }).click();
+    await expect(dialog.getByText(/memories/)).toHaveCount(0);
+    await find.click();
+    const source = dialog.locator(".wsl-results label");
+    await expect(source).toContainText(distribution);
+    await expect(source.getByRole("checkbox")).not.toBeChecked();
+    await source.click();
+    await dialog.locator(".ant-select input").last().fill("Demo");
+    const enroll = dialog.getByRole("button", { name: "登记并扫描" });
+    await expect(enroll).toBeDisabled();
+    await dialog.getByText(/Windows 凭据管理器/).click();
+    await expect(enroll).toBeEnabled();
+  }
+  await dialog.getByRole("button", { name: /取\s*消/ }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls).toEqual(["roots", "wslList", "wslDiscover", "wslDiscover"]);
 });

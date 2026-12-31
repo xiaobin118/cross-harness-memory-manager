@@ -1,0 +1,47 @@
+{
+  "sidecar_sha256": "325c1d00046c7de717dd1a4c9b2b9dc8c0434c1f6dc2c62e739700ac8b1e85d1",
+  "distribution": "Ubuntu",
+  "synthetic": true,
+  "before": {
+    "delivered": 1,
+    "gaps": [],
+    "items": [
+      {
+        "action": "created",
+        "memory_id": "d7139d7a0d51107f0999c8d1d5e9ba39",
+        "source_id": "d20f3a1f9c98b7b680d2cd1036bdd5cd2b254ed794f2b65c5b709c17787953eb",
+        "version": 1
+      }
+    ],
+    "retried": 0
+  },
+  "after_rename": {
+    "gaps": [],
+    "items": [
+      {
+        "action": "adopted",
+        "memory_id": "d7139d7a0d51107f0999c8d1d5e9ba39",
+        "source_id": "d20f3a1f9c98b7b680d2cd1036bdd5cd2b254ed794f2b65c5b709c17787953eb",
+        "version": 2
+      }
+    ],
+    "schema_version": 1
+  },
+  "context": {
+    "schema_version": 1,
+    "items": [
+      {
+        "memory_id": "d7139d7a0d51107f0999c8d1d5e9ba39",
+        "version": 2,
+        "source_id": "d20f3a1f9c98b7b680d2cd1036bdd5cd2b254ed794f2b65c5b709c17787953eb",
+        "harness": "dsh",
+        "rule_version": 1,
+        "observed_at": 1798720010,
+        "status": "candidate",
+        "body": "orchard 第二版\n"
+      }
+    ],
+    "warnings": [],
+    "truncated": false
+  }
+}

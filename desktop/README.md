@@ -1,6 +1,6 @@
 # CHM 桌面端
 
-桌面端打开已有的 CHM 状态目录。首次打开旧库会沿用 CLI 的升级流程，请先按[升级说明](../docs/feedback-termination.md)备份。试用时可以按[快速开始](../README.md)准备临时项目，在同一项目分别登记 DSH 和独立的 Claude 根目录。
+可打开已有的 CHM 状态目录，也可从空的 Windows 文件夹接入 WSL 来源。首次打开旧库会沿用 CLI 的升级流程，请先按[升级说明](../docs/feedback-termination.md)备份。试用时可以按[快速开始](../README.md)准备临时项目，在同一项目分别登记 DSH 和独立的 Claude 根目录。
 
 ![在独立阅读页查看项目记忆](screenshots/search.png)
 
@@ -34,7 +34,7 @@ python -m venv "$HOME/.chm-tools/venv"
 & "$HOME/.chm-tools/venv/Scripts/hf.exe" download Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q config.json special_tokens_map.json tokenizer_config.json tokenizer.json model_optimized.onnx --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --local-dir "$HOME/.chm-tools/model"
 ```
 
-Linux 或 WSL 请在相应用户下运行。WSL 还需更新发行版中的 `~/.local/bin/chm`。
+使用独立 Linux 库时请在对应用户下运行，并更新发行版中的 `~/.local/bin/chm`。使用 Windows 库管理 WSL 来源时，只需在 Windows 侧配置整理工具。
 
 ```bash
 python3 -m venv "$HOME/.chm-tools/venv"
@@ -44,7 +44,15 @@ python3 -m venv "$HOME/.chm-tools/venv"
 
 安装后刷新项目。实际分析使用随 CLI 编译的脚本和隔离的 Python，模型仅从本地读取，运行前核对文件摘要。若已有环境，可在启动本机应用前设置 `CHM_CURATION_PYTHON` 和 `CHM_CURATION_MODEL`，分别指向可信解释器和模型目录的绝对路径。请勿将解释器放在待分析项目内。Windows 端不会把这些路径传给 WSL，建议在发行版中使用上述默认目录。更多细节见[评分、证据和隐私边界](../docs/memory-curation.md)。
 
-## 在 Windows 打开 WSL 记忆库
+## 在 Windows 接入 WSL 来源
+
+点击「接入 WSL 来源」，选一个 Windows 本地状态目录。已打开本地库时用侧栏下方的同名入口。选择发行版，按需填写 DSH 项目路径，点击「查找记忆」。核对 Linux 路径，勾选属于同一项目的目录，输入新项目名或选择现有项目，再点击「登记并扫描」。不需要 Linux 版 CHM。
+
+![在 Windows 本地库选择 Ubuntu 记忆来源](screenshots/wsl-sources.png)
+
+「扫描项目」会更新已批准的 Windows 和 WSL 来源。「根目录」标明发行版。DSH 项目 topic 和 Claude 的独立 `shared.md` 支持检索与整理。Codex 受限文件需要密钥，仅展示元数据。Windows 端保留 WSL 原文件只读。详见[凭据、路径和验收](../docs/wsl.md)。
+
+## 在 Windows 单独打开已有 Linux 库
 
 先[安装发行版内的 Linux CLI 并登记项目](../docs/wsl.md)。点击「选择状态目录」，输入例如 `\\wsl.localhost\Ubuntu\home\me\.chm` 或 `\\wsl$\Ubuntu\home\me\.chm`。检查侧栏中的发行版和 Linux 状态目录。所有操作交由该发行版默认用户的 `~/.local/bin/chm` 执行。切换库需要重新预览回写。管道密钥库请使用 CLI。
 

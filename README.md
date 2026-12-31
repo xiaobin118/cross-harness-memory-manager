@@ -10,7 +10,9 @@
 
 ## 从 Windows 连接 WSL
 
-在所选发行版默认用户的 `~/.local/bin/chm` 安装同版本 Linux CLI 后，从 PowerShell 执行 `chm.exe wsl -d Ubuntu -- --json memory discover --workspace /home/me/work`。将示例路径换为你的 Linux 工作区。核对候选目录后再批准采集。桌面端可直接选择已有状态目录，例如 `\\wsl.localhost\Ubuntu\home\me\.chm`。库和凭据保留在该发行版中。详见[安装、首次登记和 Agent 使用方法](docs/wsl.md)。
+在 **Windows 桌面端** 点击「接入 WSL 来源」，选择 Windows 本地状态目录（可以是空文件夹）。选择发行版，点击「查找记忆」，勾选同一项目的目录，再选或新建项目并点击「登记并扫描」。之后用「扫描项目」跟进 WSL 中的修改。Windows 与 WSL 的来源可以放在同一个项目中搜索和整理，WSL 原文件只读。无需安装 Linux 版 CHM。
+
+如果已有独立 Linux 库，仍可从「选择状态目录」打开。详见[两种模式、命令和权限](docs/wsl.md)。
 
 ## 快速开始
 

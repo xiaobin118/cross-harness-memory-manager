@@ -28,7 +28,7 @@ function fixture(info: TestInfo) {
 
 // Replace only the OS directory dialog and IPC transport. The Rust dispatcher
 // and its child process are the same ones used in the desktop application.
-async function open(page: Page, state: string) {
+async function open(page: Page, state: string, action = "选择状态目录") {
   const requests: string[] = [];
   const child = spawn(driver, [state, binary], { stdio: ["pipe", "pipe", "inherit"] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -56,7 +56,7 @@ async function open(page: Page, state: string) {
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "选择状态目录" }).click();
+  await page.getByRole("button", { name: action }).click();
   return requests;
 }
 
@@ -66,6 +66,136 @@ async function screenshot(page: Page, name: string) {
     path: "screenshots/" + name + ".png", animations: "disabled",
   });
 }
+
+test("Windows library manages real WSL sources without a guest CHM", async ({ page }, info) => {
+  const distro = process.env.CHM_TEST_WSL;
+  test.skip(process.platform !== "win32" || !distro, "Set CHM_TEST_WSL to an installed distribution");
+  test.setTimeout(180_000);
+  // Keep the distro alive until the test ends. Only this temporary tree is
+  // used, including during enrollment's second inventory.
+  const fixtureProcess = spawn("wsl.exe", ["-d", distro!, "--cd", "/", "--exec", "/usr/bin/python3", "-I", "-c", `
+import tempfile, pathlib, sys
+with tempfile.TemporaryDirectory(prefix="chm-desktop-", dir="/tmp") as home:
+    p = pathlib.Path(home)
+    d = p / "果 园/.dsh/memory"
+    c = p / ".claude/projects/demo/memory"
+    x = p / ".codex/memories"
+    for folder in [d, c, x/"rollout_summaries", p/".dsh/memory"]:
+        folder.mkdir(parents=True)
+    (d/"topic.md").write_text("orchard 第一版")
+    (c/"shared.md").write_text("Claude fixture")
+    (x/"MEMORY.md").write_text("privatehandbook")
+    (x/"rollout_summaries/r.md").write_text("privaterollout")
+    (p/".dsh/memory/profile.md").write_text("inventory")
+    print(home, flush=True)
+    for command in sys.stdin:
+        if command.strip() == "edit":
+            (d/"tmp").write_text("orchard 第二版")
+            (d/"tmp").replace(d/"topic.md")
+        elif command.strip() == "link":
+            (d/"foreign.md").symlink_to(c/"shared.md")
+        elif command.strip() == "rotate":
+            d.rename(d.parent/"old")
+            d.mkdir()
+            (d/"topic.md").write_text("replacement")
+        print("done", flush=True)
+`], { stdio: ["pipe", "pipe", "inherit"] });
+  const lines = createInterface({ input: fixtureProcess.stdout })[Symbol.asyncIterator]();
+  const exited = new Promise(resolve => fixtureProcess.once("exit", resolve));
+  const edit = async (command: string) => {
+    fixtureProcess.stdin.write(command + "\n");
+    expect((await lines.next()).value).toBe("done");
+  };
+  try {
+    const home = (await lines.next()).value!;
+    expect(home).toMatch(/^\/tmp\/chm-desktop-[a-z0-9_]+$/);
+    const { state, cli, register } = fixture(info);
+    const project = "Orchard";
+    const requests = await open(page, state, "接入 WSL 来源");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.locator(".ant-select").first().click();
+    await page.locator(".ant-select-item-option").filter({ has: page.getByText(distro!, { exact: true }) }).click();
+    await dialog.getByText("自定义 Linux 主目录或 Claude 目录").click();
+    await dialog.getByPlaceholder("/home/alex").fill(home);
+    await dialog.getByPlaceholder(/~\/work/).fill("~/果 园");
+    await dialog.getByText("自定义 Linux 主目录或 Claude 目录").click();
+    await dialog.getByRole("button", { name: "查找记忆" }).click();
+    const candidates = dialog.locator(".wsl-results label");
+    await expect(candidates).toHaveCount(4);
+    expect(cli("root", "list").roots).toHaveLength(0);
+    await expect(candidates.filter({ hasText: "0 可采集" }).getByRole("checkbox")).toBeDisabled();
+    await candidates.filter({ hasText: "Codex" }).click();
+    await expect(dialog.getByText(/Windows 凭据管理器/)).toBeVisible();
+    await candidates.filter({ hasText: "Codex" }).click();
+    await candidates.filter({ hasText: "果 园" }).click();
+    await candidates.filter({ hasText: "Claude" }).click();
+    const confirm = dialog.getByRole("button", { name: "登记并扫描" });
+    await expect(confirm).toBeDisabled();
+    await dialog.locator(".ant-select input").last().fill(project);
+    await screenshot(page, "wsl-sources");
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    expect(requests).not.toContain("initSystemKey");
+    expect(requests).toContain("wslEnroll");
+    const roots = cli("root", "list").roots;
+    expect(roots).toHaveLength(2);
+    const status = () => cli("load-status", "--project", project, "--file-names").items
+      .find((e: { file_name: string }) => e.file_name === "topic.md");
+    const first = status();
+    expect(first.version).toBe(1);
+    const target = roots.find((r: { harness: string }) => r.harness === "claude");
+    expect(() => execFileSync(binary, ["--state-dir", state, "--json", "memory", "projection", "bind",
+      first.memory_id, "--root", target.id, "--path", "shared.md"], { stdio: "pipe" })).toThrow(/projection-denied/);
+    const topic = page.locator(".entry").filter({ hasText: "topic.md" });
+    await expect(topic).toHaveAttribute("title", first.memory_id);
+    await topic.click();
+    await expect(page.locator(".context")).toContainText("orchard 第一版");
+    await expect(page.getByRole("button", { name: "预览回写" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await edit("edit");
+    writeFileSync(join(register(project, "dsh"), "windows.md"), "orchard Windows");
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect(page.getByRole("button", { name: "检查根目录" })).toBeVisible();
+    await page.getByRole("button", { name: "扫描项目" }).click();
+    expect(requests).toContain("scan");
+    await expect(page.getByText(/扫描完成，处理了/)).toBeVisible();
+    const latest = status();
+    expect(latest).toMatchObject({ memory_id: first.memory_id, source_id: first.source_id, version: 2 });
+    await info.attach("windows-wsl-versions.json", {
+      body: JSON.stringify({ first, latest }, null, 2), contentType: "application/json",
+    });
+    expect(cli("search", "--project", project, "orchard").memories).toHaveLength(2);
+    await expect(topic).toContainText("v2");
+    await topic.click();
+    await expect(page.locator(".context")).toContainText("orchard 第二版");
+    await page.getByRole("menuitem", { name: "根目录" }).click();
+    await expect(page.getByText("WSL · " + distro, { exact: true })).toHaveCount(2);
+    await page.getByRole("button", { name: "接入 WSL 来源" }).click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Separate library, random pipe key. Never access the real keyring.
+    const opts = ["--wsl", distro!, "--wsl-home", home, "--workspace", "~/果 园"];
+    const discover = () => cli("discover", ...opts).discovery.candidates as { id: string; harness: string; origin: string }[];
+    const all = discover();
+    const sealed = all.find(c => c.harness === "codex")!;
+    const run = (id: string) => execFileSync(binary, ["--state-dir", info.outputPath("sealed"), "--key-stdin",
+      "--json", "memory", "agent", "manage", "--project", project, ...opts, "--accept", id],
+      { input: randomBytes(32), encoding: "utf8", stdio: "pipe" });
+    const captured = run(sealed.id);
+    expect(captured).not.toMatch(/privatehandbook|privaterollout/);
+    expect(JSON.parse(captured).management.items.map((item: { next: string }) => item.next))
+      .toEqual(["keep-private", "keep-private"]);
+    await edit("link");
+    expect(discover().some(c => c.origin === "dsh-project")).toBe(false);
+    await edit("rotate");
+    expect(() => run(all.find(c => c.origin === "dsh-project")!.id)).toThrow(/stale-version/);
+  } finally {
+    fixtureProcess.stdin.end();
+    await exited;
+  }
+});
 
 test("scoped results, ordinary context, cancel, apply, undo, target drift and review", async ({ page }, info) => {
   const { register, cli, state } = fixture(info);
@@ -283,7 +413,7 @@ test("empty directory", async ({ page }, info) => {
   await expect(page.getByText(/空库/)).toBeVisible();
 });
 
-test("welcome screen shows one clear entry point", async ({ page }) => {
+test("welcome screen keeps the library picker visible", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: "选择状态目录" })).toBeInViewport();
   await screenshot(page, "welcome");

@@ -4,7 +4,7 @@
 
 [主动整理与可恢复遗忘](docs/memory-curation.md)沿用 v7 库和现有签名证据。CLI 负责元数据、按版本固定、1 至 30 天休眠以及反馈排序。可选 Python 工具在本地分析明确授权的普通正文。不要把召回命中当作已使用，或把相似度当作合并授权。复验新功能用 `cargo +stable test --test agents --test recall` 和文档中的 Python 测试。
 
-[从 Windows 管理 WSL](docs/wsl.md)通过系统启动器在所选发行版运行同版本 Linux CHM。Windows 端只传递参数和结果。桌面端沿用原生选择器，识别两种 WSL 共享路径。用 [PowerShell 合成验收](scripts/compat/wsl-management.ps1)复验。WSL 管理与独立 Linux 内核的宿主加载验收分别记录。
+[从 Windows 管理 WSL](docs/wsl.md)优先用 Windows 本地库的「接入 WSL 来源」。`memory wsl-list` 列出发行版，`discover` 和 `agent manage` 传同一 `--wsl`，经确认后只读采集。Windows 端保存历史与凭据。用 `CHM_TEST_WSL=Ubuntu` 启用桌面真实共享目录测试。独立 Linux 库仍由 `chm.exe wsl` 转发到 Linux CHM，用 [PowerShell 合成验收](scripts/compat/wsl-management.ps1)复验。独立 Linux 内核的宿主加载验收另计。
 
 `main` 已包含目录发现、共享召回、WSL 管理和桌面整理，中央库仍为 v7。先读[桌面启动、测试和截图](desktop/README.md)与[按任务共享记忆](docs/shared-recall.md)。桌面端调用同版本的 CLI，回写与撤销用 `projection diff` 预览，再通过 `apply --require-exportable` 确认。整理页仅修改 `recall.json` 中当前项目的策略，不代为授权工作区、全局版本或宿主钩子。
 

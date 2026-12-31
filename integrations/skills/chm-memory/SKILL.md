@@ -9,7 +9,9 @@ Use a trusted installed `chm` executable or the user's build. Run it with argume
 
 ## Select the environment
 
-For a WSL project managed from Windows, use `chm.exe wsl --distribution DISTRO --` in place of `chm` below. Keep the same confirmed distribution and absolute Linux state path for every step. Pass the Linux workspace explicitly to discovery and enrollment. Inside WSL use the Linux executable directly. Keep approvals separate for each distribution, even for identical project names and paths. Stop on a connection or credential error. Never retry the operation against a Windows database or another distribution.
+To manage WSL files in the Windows library, keep using the Windows executable and a local Windows state directory. Check `chm.exe --json memory wsl-list`. Pass `--wsl DISTRO` and the same Linux workspace (optionally `--wsl-home /absolute/path` and `--claude-memory DIR`) to discovery and initial enrollment. Approve each distribution and directory separately. Refresh the project normally, including any other approved Windows roots. Guest files are read-only. Confirm separately before provisioning a new Windows system key for Codex. Never replace a missing key.
+
+Only for a separate Linux library use `chm.exe wsl --distribution DISTRO --` in place of `chm` below. Keep the confirmed distribution and absolute Linux state path. Inside WSL use the Linux executable directly. Stop on connection or credential errors. Never retry against a different library.
 
 ## Find roots
 

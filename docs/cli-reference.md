@@ -8,6 +8,10 @@
 
 ## 从 Windows 调用 WSL
 
+在 Windows 库管理 WSL 来源时，`chm.exe --json memory wsl-list` 列出现有发行版。`memory discover` 和 `memory agent manage` 共用 `--wsl Ubuntu`、可选的 `--wsl-home /home/me`、`--workspace ~/work`、`--depth 2` 和 `--claude-memory /path/to/memory`。使用 Windows 本地 `--state-dir`，首次登记时重复相同的发现参数并传 `--accept ID`。后续直接执行本机 `memory scan --project demo`。仅在新库需要密封 Codex 数据且用户同意时，显式执行 Windows 命令 `chm.exe --state-dir STATE memory init-system-key`。已有标记或遗留密封文件时拒绝初始化。
+
+以下命令仅用于单独管理 Linux 库。
+
 `chm.exe wsl -d Ubuntu -- --state-dir /home/me/.chm --json memory root list` 在指定发行版的默认用户下运行 Linux CHM。将下文命令的 `chm` 替换为 `chm.exe wsl -d Ubuntu --`，状态路径使用 Linux 绝对路径。默认程序是该用户的 `~/.local/bin/chm`，可以在分隔符前用 `--cli /opt/chm/bin/chm` 指定其他可信程序。分隔符后加 `--require-existing-state` 可以拒绝打开已消失的状态目录。详见[安装、发现和凭据](wsl.md)。
 
 ## 本地扫描和检索
