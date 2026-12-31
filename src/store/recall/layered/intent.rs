@@ -124,6 +124,7 @@ fn style(t: &str) -> bool {
         ],
     ) || has(t, &["english", "no details", "just the answer"])
         || has(t, &["只用提示", "仅用提示", "hints only", "only the hint"])
+        || (has(t, &["只用", "仅用"]) && has(t, &["短提示", "项目提示"]))
 }
 
 fn negative(t: &str) -> bool {
@@ -377,8 +378,15 @@ pub(in crate::store::recall) fn task(query: &str) -> Option<(&'static str, bool)
                         &["白屏", "报错", "崩溃", "故障", "bug", "crash", "error"],
                     );
                 // A standalone topic change discards the previous choice.
+                // A positional constraint modifies the selected workflow.
+                // A new task with an explicit switch must still clear it.
+                let position = selected == Some("react")
+                    && has(current, &["测试", "复现", "修复", "复核"])
+                    && (current.starts_with("仅在") || current.starts_with("只在"))
+                    && has(current, &["结尾", "开头", "末尾", "最后"]);
                 if !format
-                    && (rank == Priority::Switch || (rank == Priority::Only && !style(current)))
+                    && (rank == Priority::Switch
+                        || (rank == Priority::Only && !style(current) && !position))
                 {
                     selected = None;
                     ambiguous = false;
@@ -504,6 +512,10 @@ mod intent_tests {
     #[test]
     fn format_limits_keep_the_active_task_and_suppress_default_style() {
         for (query, topic) in [
+            (
+                "调试 React。仅用项目短提示。只在末尾测试。只输出 JSON。",
+                "react",
+            ),
             (
                 "I am learning self-attention. Give only the dimensions as JSON.",
                 "attention",

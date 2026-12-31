@@ -6,6 +6,28 @@ const denied = () => response(false,'CHM recall · restricted');
 const pin = ({memory_id,source_id,version,harness,scope}) =>
   JSON.stringify([memory_id,source_id,version,harness,scope]);
 
+// A statement about an earlier read is not a new request. Keep direct
+// questions ("What did we use?", "Could you check?") eligible.
+function reportsPastRead(part) {
+  if (/(?:查阅|查看|读取|核对|核实|确认|打开|查询|使用|沿用|复用|读|查|看)(?:过|了)/.test(part)) return true;
+  if (/^(?:我(?:们)?)?(?:昨天|刚才|上次|之前|上一轮|已经|已|曾)/.test(part)) {
+    return !/请|帮我|多少|几次|几行|几列|什么|哪些/.test(part);
+  }
+  if (/\b(?:did (?:i|we) use|(?:can|could|will|would) you)\b/.test(part)) return false;
+  return /\b(?:i|we|you|they|he|she)(?:'ve| had| have| has)?(?: already| previously| just| once)? (?:read|check|review|verify|open|consult|use)\b/.test(part);
+}
+
+function startsTask(part) {
+  // Action labels in output instructions do not begin another task.
+  if (/^(?:修复|调试)(?:写为|编码为|表示|代表|对应|记作)/.test(part)
+      || /^(?:fix|debug) (?:means|for|as|represents)\b/.test(part)) return false;
+  if (/^(?:现在|这轮|这次|当前)(?:只|仅)?(?:输出|交付|返回)|^now (?:only )?(?:output|return|deliver)\b/.test(part)) return false;
+  return /^(?:现在|这轮|这次|当前)|^now /.test(part)
+    || /^(?:请|帮我|直接|只|先|再)*(?:修复|调试|排查|定位|讲解|教我|学习|解释)./.test(part)
+    || /^(?:(?:and|then|please|just|only|first) )*(?:fix|debug|teach|learn|explain|investigate|diagnose|troubleshoot) (?!or |and )/.test(part)
+    || /^(?:debugging|fixing|explaining|learning|teaching) /.test(part);
+}
+
 // This extra gate can only narrow the Rust router's result. Inspect the
 // trusted task alone, never a hint, transcript, body or model tool argument.
 function requestsSource(prompt) {
@@ -21,8 +43,13 @@ function requestsSource(prompt) {
       || /\b(?:instructions?|install|plugins?|translate|says?|said|tells?|told|preferences?|chm_read)\b/.test(text)
       || /\b(?:sample|example|document|notes?|source|excerpt):/.test(text)) return false;
 
-  return text.split(/[，。；！？,;.!?\n]/).some(clause => {
-    const part = clause.trim();
+  // Never carry a lookup from a previous task into the current one. This
+  // boundary can only remove requests, not choose a topic or grant access.
+  const current = text.split(/改为|改成|切换到|换个话题|转而|算了|\b(?:switch to|never mind|nevermind|instead)\b/).at(-1);
+  const clauses = current.split(/[，。；！？,;.!?\n]|然后|\b(?:and )?then\b/).map(part => part.trim());
+  const start = clauses.findLastIndex(startsTask);
+  return clauses.slice(Math.max(0,start)).some(part => {
+    if (reportsPastRead(part)) return false;
     const notes = /笔记|记录|原文|手册|档案|\b(?:notes?|records?|notebook|journal|saved exercise|source text)\b/.test(part);
     const history = notes || /历史|上次|之前|当时|先前|原来|过往|曾用|以前|上回|旧版|保存的/.test(part)
       || /\b(?:previous(?:ly)?|past|prior|earlier|saved|old|last (?:time|exercise|session|project|experiment)|did (?:i|we) use)\b/.test(part);

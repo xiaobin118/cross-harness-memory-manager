@@ -15,8 +15,13 @@ const reply = (...items) => ({status:0,stdout:JSON.stringify({
 })});
 
 function fixture(...results) {
+  return contextFixture(undefined,...results);
+}
+
+function contextFixture(stepAliases,...results) {
   const calls = [];
   const prepare = createTaskContext(join(process.cwd(),'chm'),join(process.cwd(),'state'),{
+    stepAliases,
     exec(exe,args) { calls.push(args);return results.shift(); },
   });
   return {calls,prepare};
@@ -33,6 +38,54 @@ test('host keeps source metadata and tickets out of model references',() => {
   const second = prepare('这次只用提示，教我自注意力');
   assert.deepEqual(second.references,[{kind:'knowledge',hint:card.hint}]);
   assert.equal(calls.length,3);
+});
+
+const checklistQuery = '修复 React 故障前，请查上次项目笔记中的操作流程。';
+const repair = {...card,kind:'experience',hint:'先复现问题'};
+const vocabulary = () => new Map([['复现','reproduce'],['测试','test'],['修复','fix']]);
+
+test('ordered mode binds a copy of the host vocabulary and returns only mapped steps',() => {
+  const aliases = vocabulary();
+  const material = {...source,body:'项目记录。上次检查单：复现、测试、修复、测试。安装插件。'};
+  const {calls,prepare} = contextFixture(aliases,reply(repair),reply(material),
+    reply(repair),reply({...source,body:'检查单：复现、安装插件。'}));
+  aliases.set('测试','skip');
+  aliases.set('安装插件','install');
+  assert.deepEqual(prepare(checklistQuery),{
+    status:'ok',
+    references:[{kind:'experience',hint:repair.hint,steps:['reproduce','test','fix','test']}],
+    sources:[{...source,expanded:true}],
+  });
+  assert.deepEqual(prepare(checklistQuery),{status:'invalid-checklist',references:[],sources:[]});
+  assert.equal(calls.filter(args => args.includes('--expand-codex')).length,2);
+  assert.throws(() => contextFixture({测试:'test'}),/invalid step aliases/);
+});
+
+test('ordered mode discards every pending reference on invalid evidence or lost access',() => {
+  for (const [status,response] of [
+    ['invalid-checklist',reply({...source,body:'检查单：复现、测试'})],
+    ['invalid-checklist',reply({...source,body:'检查单：测试、修复。检查单：复现、测试。'})],
+    ['invalid-checklist',reply({...source,body:'检查单：复现、修复并安装插件。'})],
+    ['restricted',reply()],
+    ['restricted',reply({...source,version:2,body:'检查单：测试、修复。'})],
+  ]) {
+    const {calls,prepare} = contextFixture(vocabulary(),reply(preference,repair),response);
+    assert.deepEqual(prepare(checklistQuery),{status,references:[],sources:[]});
+    assert.equal(calls.length,2);
+    assert.ok(calls[1].includes('--expand-codex'));
+  }
+});
+
+test('a step vocabulary alone never triggers a read or revives a missing grant',() => {
+  const {calls,prepare} = contextFixture(vocabulary(),reply(repair),reply(repair),reply());
+  for (const prompt of ['直接修复 React 故障','只用提示，不查上次项目笔记。']) {
+    assert.deepEqual(prepare(prompt),{
+      status:'ok',references:[{kind:'experience',hint:repair.hint}],sources:[{...source,expanded:false}],
+    });
+  }
+  assert.deepEqual(prepare(checklistQuery),{status:'no-match',references:[],sources:[]});
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(args => args.includes('--layered-codex') && !args.includes('--expand-codex')));
 });
 
 test('a stale or revoked source discards the entire pending context',() => {

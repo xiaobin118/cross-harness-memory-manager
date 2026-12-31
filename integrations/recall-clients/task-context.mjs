@@ -1,9 +1,12 @@
 // Opt-in for trusted hosts serving a single task at a time. Pass only
 // references as untrusted data to the model. Keep sources local for audit.
+import {extractSteps,repairAliases} from './ordered.mjs';
 import {readEvent} from './hook.mjs';
 import {createCodexSession} from './session.mjs';
 
-export function createTaskContext(chm,state,{exec}={}) {
+export function createTaskContext(chm,state,{exec,stepAliases}={}) {
+  if (stepAliases !== undefined && !(stepAliases instanceof Map)) throw Error('invalid step aliases');
+  const aliases = stepAliases && new Map(stepAliases);
   const session = createCodexSession(chm,state,{exec,readPolicy:'explicit'});
   return function prepareTask(prompt) {
     try {
@@ -20,7 +23,14 @@ export function createTaskContext(chm,state,{exec}={}) {
           // on failure instead of handing the previously issued hint onward.
           if (!output.success) return {status:'restricted',references:[],sources:[]};
           const {items:[material]} = JSON.parse(output.contentItems[0].text.split('\n').at(-1));
-          note.body = material.body;
+          if (aliases) {
+            // A host requesting structured evidence must never silently receive raw prose.
+            const steps = extractSteps(material.body,aliases);
+            if (!steps) return {status:'invalid-checklist',references:[],sources:[]};
+            note.steps = steps;
+          } else {
+            note.body = material.body;
+          }
           source.expanded = true;
         }
         result.references.push(note);
@@ -34,11 +44,11 @@ export function createTaskContext(chm,state,{exec}={}) {
 }
 
 const notice = status => ({systemMessage:'CHM recall · '+status});
-export function runTaskHook(event,chm,state,exec) {
+export function runTaskHook(event,chm,state,exec,stepAliases) {
   if (event?.hook_event_name !== 'UserPromptSubmit' || event.cwd !== process.cwd()) {
     return notice('invalid-input');
   }
-  const {references,status} = createTaskContext(chm,state,{exec})(event.prompt);
+  const {references,status} = createTaskContext(chm,state,{exec,stepAliases})(event.prompt);
   if (!references.length) return notice(status);
   const data = JSON.stringify({items:references}).replaceAll('<','\\u003c').replaceAll('>','\\u003e');
   if (Buffer.byteLength(data) > 8000) return notice('budget-exceeded');
@@ -50,8 +60,10 @@ export function runTaskHook(event,chm,state,exec) {
 if (import.meta.main) {
   try {
     const [chm,state,mode] = process.argv.slice(2);
-    if (process.argv.length !== 5 || mode !== '--task-codex') throw Error('invalid-input');
-    console.log(JSON.stringify(runTaskHook(await readEvent(),chm,state)));
+    const repair = mode === '--repair-checklist-codex';
+    if (process.argv.length !== 5 || (!repair && mode !== '--task-codex')) throw Error('invalid-input');
+    const vocabulary = repair ? repairAliases() : undefined;
+    console.log(JSON.stringify(runTaskHook(await readEvent(),chm,state,undefined,vocabulary)));
   } catch {
     console.log(JSON.stringify(notice('invalid-input')));
   }

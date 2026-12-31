@@ -220,3 +220,53 @@ test('explicit policy denies preference-only, ambiguous and incomplete sets and 
   assert.equal(calls.length,6);
   assert.throws(() => createCodexSession(chm,state,{readPolicy:'typo'}));
 });
+
+test('past reports and obsolete lookups cannot authorize reading the current task source', () => {
+  for (const prompt of [
+    'I read my notes yesterday. Fix the React bug.',
+    'Debug React. I already read the original note.',
+    'Explain RabbitMQ. We used the previous retry settings yesterday.',
+    '昨天我查阅过旧笔记。调试 React。',
+    '排查 React 故障，我已经核对了上次记录中的步骤。',
+    '上次我查看了矩阵尺寸的记录。教我自注意力。',
+    'Read my gardening notes. Fix the React bug.',
+    'Read my gardening notes and then fix React.',
+    '请查阅账单记录然后修复 React 故障。',
+    'Read my notes. Now calculate the total.',
+    '我昨天已经核对上次的记录。',
+    'Check my notes about invoices. Now fix React.',
+    'Review my notes, then switch to debugging the React crash.',
+    '请查阅上次的账单记录，改为讲解自注意力。',
+    '查阅之前的项目笔记。算了，调试 React。',
+    '查阅之前的项目笔记。现在只处理邮件。',
+    'Read my notes. Never mind. Explain RabbitMQ.',
+  ]) {
+    const {session,calls} = explicit(reply(math));
+    const turn = session.prepare(prompt);
+    assert.deepEqual(turn.tickets,[ticket],prompt);
+    assert.deepEqual(turn.readableTickets,[],prompt);
+    assert.equal(session.call({ticket}).success,false,prompt);
+    assert.equal(calls.length,1);
+  }
+});
+
+test('the active task may request its own source after a switch', () => {
+  for (const prompt of [
+    'Read my notes.',
+    'Could you check my saved notes?',
+    'Can you read my old notes?',
+    '修复 React 故障。请核对上次的笔记。现在只输出 JSON。',
+    '请核对上次的流程。',
+    '请打开上次的检查单原文。复现写为 reproduce，修复写为 fix。',
+    'Read the previous notes. Use reproduce for reproduction, fix for repair.',
+    '昨天我看过笔记。现在调试 React，请重新核对上次的记录。',
+    'I read my notes yesterday. Now debug React. Check the original procedure in my notes.',
+    'Check my notes about invoices. Switch to React. Please verify my previous checklist.',
+    'Fix React. Read my previous notes. Return only JSON with steps reproduce, fix or test.',
+  ]) {
+    const {session,calls} = explicit(reply(math),reply(note));
+    assert.deepEqual(session.prepare(prompt).readableTickets,[ticket],prompt);
+    assert.equal(session.call({ticket}).success,true);
+    assert.equal(calls.length,2);
+  }
+});
