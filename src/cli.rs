@@ -1,5 +1,7 @@
 mod agent;
+mod conflicts;
 mod evidence;
+mod plans;
 mod recall;
 mod root;
 
@@ -10,12 +12,13 @@ use chm::collector::Collector;
 use chm::discovery::Locations;
 use chm::model::RegisteredRoot;
 use chm::registry::{self, SCHEMA_VERSION};
-use chm::review::Choice;
 use chm::store::{LoadEvidence, MemorySummary, Store};
 use chm::watch::Watcher;
 use chm::{Error, Result};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
+use conflicts::Conflicts;
 use evidence::Evidence;
+use plans::Plans;
 use recall::Recall;
 use root::Root;
 use serde_json::json;
@@ -154,87 +157,8 @@ enum Memory {
     /// Inspect divergent sources and record a review decision.
     #[command(subcommand)]
     Conflicts(Conflicts),
-    /// Preview a merge. Apply the returned plan ID to commit it.
-    Merge {
-        #[arg(value_name = "SOURCE_ID", required = true)]
-        sources: Vec<String>,
-        /// Append to an existing memory instead of creating a new entry.
-        #[arg(long, value_name = "TARGET_ID")]
-        into: Option<String>,
-    },
-    /// Bind a manager-owned file or preview a write to an existing binding.
-    #[command(subcommand)]
-    Projection(Projection),
-    /// Commit a previously previewed merge or projection.
-    Apply {
-        plan_id: String,
-        /// Recheck the projection preview's source policy before publishing.
-        #[arg(long)]
-        require_exportable: bool,
-    },
-    /// Preview a reverse projection. Apply the returned plan to restore it.
-    Undo { operation_id: String },
-}
-
-#[derive(Subcommand)]
-enum Projection {
-    /// Explicitly associate a memory with a manager-owned target.
-    Bind {
-        memory_id: String,
-        #[arg(long, value_name = "ROOT_ID")]
-        root: String,
-        #[arg(long)]
-        path: String,
-    },
-    /// Preview the current memory version for this binding.
-    Plan { binding_id: String },
-    /// Read the ordinary before/after text of a current, unexecuted plan.
-    Diff { plan_id: String },
-}
-
-#[derive(Subcommand)]
-enum Conflicts {
-    List,
-    Show {
-        id: String,
-    },
-    Resolve {
-        id: String,
-        /// For text, pipe UTF-8 Markdown into standard input.
-        #[arg(long, value_enum)]
-        take: Take,
-        /// Review token from conflicts show.
-        #[arg(long, value_name = "TOKEN")]
-        expected: String,
-        /// Select a particular source when several are available.
-        #[arg(long, value_name = "SOURCE_ID")]
-        source: Option<String>,
-    },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum Take {
-    Central,
-    Source,
-    Text,
-}
-
-impl Take {
-    fn choice(self, source: Option<&str>) -> Result<Choice> {
-        match (self, source) {
-            (Self::Source, id) => Ok(Choice::Source(id.map(str::to_owned))),
-            (Self::Central, None) => Ok(Choice::Central),
-            (Self::Text, None) => {
-                let text = std::io::read_to_string(std::io::stdin().lock())
-                    .map_err(|_| Error::InvalidInput)?;
-                if text.trim().is_empty() {
-                    return Err(Error::InvalidInput);
-                }
-                Ok(Choice::Text(text))
-            }
-            _ => Err(Error::InvalidInput),
-        }
-    }
+    #[command(flatten)]
+    Plans(Plans),
 }
 
 fn binding_pin(value: &str) -> std::result::Result<(String, u64), &'static str> {
@@ -255,20 +179,6 @@ fn print_memory(memory: &MemorySummary) {
         "{}\tv{}\t{}\tindexed={}",
         memory.memory_id, memory.version, memory.scope, memory.indexed
     );
-}
-
-fn registered_root<'a>(roots: &'a [RegisteredRoot], id: &str) -> Result<&'a RegisteredRoot> {
-    let target = roots
-        .iter()
-        .find(|root| root.id() == id)
-        .ok_or(Error::RootUnavailable)?;
-    if roots
-        .iter()
-        .any(|root| root.id() != id && root.path() == target.path())
-    {
-        return Err(Error::ScopeMismatch);
-    }
-    Ok(target)
 }
 
 impl Cli {
@@ -343,13 +253,7 @@ impl Cli {
             return Err(Error::InvalidInput);
         }
         if self.key_stdin
-            && matches!(
-                command,
-                Memory::Conflicts(Conflicts::Resolve {
-                    take: Take::Text,
-                    ..
-                })
-            )
+            && matches!(command, Memory::Conflicts(conflicts) if conflicts.reads_text())
         {
             // Never interpret key bytes as replacement Markdown.
             return Err(Error::InvalidInput);
@@ -383,12 +287,10 @@ impl Cli {
             std::fs::create_dir_all(&self.state_dir)?;
         }
         let state = dunce::canonicalize(&self.state_dir)?;
-        let _registry_guard = matches!(
-            command,
-            Memory::Projection(_) | Memory::Apply { .. } | Memory::Undo { .. }
-        )
-        .then(|| registry::read_lock(&state))
-        .transpose()?;
+        let _registry_guard =
+            matches!(command, Memory::Plans(plans) if plans.needs_registry_lock())
+                .then(|| registry::read_lock(&state))
+                .transpose()?;
         let roots = registry::list(&state)?.roots;
         // Opening SQLite may itself create files. Check every root, even when
         // the requested scan is limited to a different project.
@@ -549,67 +451,8 @@ impl Cli {
                 return Ok(());
             }
             Memory::Search { query, project } => store.search_summaries(project, query)?,
-            Memory::Conflicts(command) => match command {
-                Conflicts::List => return self.print_result("conflicts", store.conflicts()?),
-                Conflicts::Show { id } => {
-                    return self.print_result("conflict", store.conflict(id)?);
-                }
-                Conflicts::Resolve {
-                    id,
-                    take,
-                    expected,
-                    source,
-                } => {
-                    let choice = take.choice(source.as_deref())?;
-                    return self.print_result("receipt", store.resolve(id, expected, choice)?);
-                }
-            },
-            Memory::Merge { sources, into } => {
-                return self.print_result("plan", store.plan_merge(sources, into.as_deref())?);
-            }
-            Memory::Projection(Projection::Bind {
-                memory_id,
-                root,
-                path,
-            }) => {
-                let binding = store.bind(memory_id, registered_root(&roots, root)?, path)?;
-                return self.print_result("binding", json!({"binding_id":binding}));
-            }
-            Memory::Projection(Projection::Plan { binding_id }) => {
-                let target = store.projection_target(binding_id)?.ok_or(Error::Missing)?;
-                let root = registered_root(&roots, &target.root_id)?;
-                return self.print_result("plan", store.plan(binding_id, target.version, root)?);
-            }
-            Memory::Projection(Projection::Diff { plan_id }) => {
-                let target = store.projection_target(plan_id)?.ok_or(Error::Missing)?;
-                let root = registered_root(&roots, &target.root_id)?;
-                return self.print_result("diff", store.projection_diff(plan_id, root)?);
-            }
-            Memory::Apply {
-                plan_id,
-                require_exportable,
-            } => {
-                if let Some(target) = store.projection_target(plan_id)? {
-                    let root = registered_root(&roots, &target.root_id)?;
-                    let receipt = if *require_exportable {
-                        store.apply_exportable(plan_id, root)?
-                    } else {
-                        store.apply(plan_id, root)?
-                    };
-                    return self.print_result("receipt", receipt);
-                }
-                if *require_exportable {
-                    return Err(Error::ProjectionDenied);
-                }
-                return self.print_result("receipt", store.apply_merge(plan_id)?);
-            }
-            Memory::Undo { operation_id } => {
-                let target = store
-                    .projection_target(operation_id)?
-                    .ok_or(Error::Missing)?;
-                let root = registered_root(&roots, &target.root_id)?;
-                return self.print_result("plan", store.undo(operation_id, root)?);
-            }
+            Memory::Conflicts(conflicts) => return self.conflicts(conflicts, &mut store),
+            Memory::Plans(plans) => return self.plans(plans, &mut store, &roots),
         };
         if self.json {
             println!(
