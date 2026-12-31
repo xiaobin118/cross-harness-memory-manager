@@ -1,5 +1,6 @@
 //! Opt-in, owner-reviewed annotations. No text from an imported topic can
 //! register itself as a hint, change a grant or select a tool.
+mod review;
 use super::{ContextPolicy, Error, Item, RecallRequest, Report, Result, Store, SystemKeys};
 use crate::model::{Harness, SourceId, identity};
 use serde::{Deserialize, Serialize};
@@ -139,6 +140,10 @@ pub(super) fn route(
             && ((explicit_style && card.kind == "preference")
                 || !card.topics.iter().any(|t| t == topic))
         {
+            continue;
+        }
+        // Legacy, manually written configuration may predate card review.
+        if crate::vault::has_sensitive_marker(card.hint.as_bytes()) {
             continue;
         }
         // This is a lookup key, never a capability. The prefix avoids

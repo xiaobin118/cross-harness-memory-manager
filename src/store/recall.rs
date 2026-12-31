@@ -71,13 +71,7 @@ impl Routes {
 
     // Called under the exclusive registry lock. Never change a mapping or grant.
     pub(super) fn save(&self, state: &Path, project: &str, expected: &str) -> Result<()> {
-        let mut bytes = serde_json::to_vec_pretty(self)?;
-        if bytes.len() > 65536 {
-            bytes = serde_json::to_vec(self)?;
-        }
-        if bytes.len() > 65536 {
-            return Err(Error::InvalidInput);
-        }
+        let bytes = self.encoded()?;
         let mut tmp = tempfile::NamedTempFile::new_in(state)?;
         tmp.write_all(&bytes)?;
         tmp.as_file().sync_all()?;
@@ -87,6 +81,17 @@ impl Routes {
         tmp.persist(state.join("recall.json"))
             .map_err(|e| e.error)?;
         Ok(())
+    }
+
+    fn encoded(&self) -> Result<Vec<u8>> {
+        let mut bytes = serde_json::to_vec_pretty(self)?;
+        if bytes.len() > 65536 {
+            bytes = serde_json::to_vec(self)?;
+        }
+        if bytes.len() > 65536 {
+            return Err(Error::InvalidInput);
+        }
+        Ok(bytes)
     }
 
     pub(super) fn load(state: &Path) -> Result<Self> {
@@ -213,6 +218,35 @@ pub enum RecallRequest<'a> {
     ExpandCodex(&'a str),
 }
 
+impl<'a, K> Store<'a, K> {
+    /// Both recall and annotation review operate only on an existing current
+    /// database. Editing a card changes the routing file, never SQLite.
+    pub fn open_for_cards(path: &Path, vault: &'a Vault<K>) -> Result<Self> {
+        if !check_components(path)? || !path.is_file() {
+            return Err(Error::RootUnavailable);
+        }
+        let db = Connection::open_with_flags(
+            dunce::canonicalize(path)?,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(Duration::from_millis(250))?;
+        if db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?
+            != super::DATABASE_VERSION
+        {
+            return Err(Error::DatabaseIncompatible);
+        }
+        Ok(Self { db, vault })
+    }
+}
+
+fn existing_lock(state: &Path, name: &str) -> Result<File> {
+    let path = state.join(name);
+    if !check_components(&path)? || !path.is_file() {
+        return Err(Error::RootUnavailable);
+    }
+    Ok(File::open(path)?)
+}
+
 fn collect(
     state: &Path,
     cwd: &Path,
@@ -230,26 +264,16 @@ fn collect(
     };
     // Use existing files only. Even a missing or older library must not be
     // initialized or migrated by a session-start hook. Fail fast on contention.
-    let registry_lock = File::open(state.join("roots.lock"))?;
+    let registry_lock = existing_lock(state, "roots.lock")?;
     registry_lock
         .try_lock_shared()
         .map_err(|_| Error::Unstable)?;
-    let capture_lock = File::open(state.join("ingress.lock"))?;
+    let capture_lock = existing_lock(state, "ingress.lock")?;
     capture_lock
         .try_lock_shared()
         .map_err(|_| Error::Unstable)?;
-    let db = Connection::open_with_flags(
-        state.join("memory.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
-    db.busy_timeout(Duration::from_millis(250))?;
-    if db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?
-        != super::DATABASE_VERSION
-    {
-        return Err(Error::DatabaseIncompatible);
-    }
     let vault = Vault::unconfigured(state.join("vault"), SystemKeys);
-    let store = Store { db, vault: &vault };
+    let store = Store::open_for_cards(&state.join("memory.sqlite3"), &vault)?;
     let mut shared: BTreeMap<&str, Vec<&Grant>> = BTreeMap::new();
     let mut report = Report::empty("no-match");
     // Check pins before searching. Whether an unapproved revision contains a

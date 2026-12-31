@@ -6,7 +6,15 @@
 
 新会话先读[初始化指南](INITIALIZE.md)，再按[开发流程](Process.md)核对分支、已有实现和搭档的修改。
 
-## 最新进展 · 首个分层实验
+## 最新进展 · M14 标注审核
+
+[审核指南](docs/card-review.md)与 [Agent 操作入口](integrations/skills/chm-memory/SKILL.md)已更新。沿用 schema v7 和受信 recall.json，新增 `memory agent cards`。列表仅返回来源项目标注元数据，按 `--show ID@VERSION` 核对当前可读提示和来源。新增、纠正、删除都先 `--edit-stdin` 预览，明确确认后重送同一修改并附 `--apply TOKEN`。删标注不撤销全文或全局授权。没有改用户配置或安装个人钩子。
+
+审核已覆盖同版本纠正、全局授权变化、并发覆盖、封存、过期删除、超长输入、链接和旧库。确认值和展开票据现在核对实际正文快照，避免两份备份分支出现相同 ID、版本及绑定位置后误用旧确认值。升级后需重新取候选。候选和审核都只使用已有锁文件。
+
+M14 本机全量回归通过。Windows Rust 286 项（4 个测试线程），Ubuntu WSL2 Rust 279 项。两端各忽略一项真实系统凭据测试。Windows fmt 和 Clippy 通过。Node 24.15.0 在 Windows 通过 40 项，在 WSL2 通过 39 项并跳过 Windows 专用路径测试。两端用独立临时项目核对了审核指南里的中文预览和确认。下文保留先前分层基线数字。
+
+## 首个分层实验与基线
 
 功能提交 `cede4b3` 基于 `f0b7781`。请先读[架构评审、复现步骤和 M13–M20 验收表](docs/layered-recall.md)。默认完整正文、Windows 与 WSL 两条路径及 schema v7 保留。分层仅供明确开启的 Codex 测试接入。受信 recall.json 中的 codex_cards 固定版本和人工核对的提示。展开需要重新通过项目授权、版本、绑定、采集和休眠检查。
 
@@ -14,9 +22,9 @@
 
 Windows Rust 273 项、Ubuntu WSL2 Rust 266 项通过，各忽略一项真实系统凭据测试。Node 24.15.0 分别通过 40 和 39 项，Linux 跳过一项 Windows 路径测试。两端均通过分层探针。Windows fmt、Clippy 通过。没有改用户配置或安装钩子。
 
-M13 另有[原生写入对照](docs/layered-sources-windows.json)。DSH 0.1.0-rc.8 和 Mnemon 0.2.12 在 Windows 创建并更新合成笔记。四次真实 Codex 0.153.4 首轮请求分别核对 v1、待审核、v2 和撤销。Claude 与 Codex 来源为文件样本，密封条目未披露。客户端读取两版原文，未写入会话证据。
+M13 另有[原生写入对照](docs/layered-sources-windows.json)。DSH 0.1.0-rc.8 和 Mnemon 0.2.12 在 Windows 创建并更新合成笔记。M14 复用这条链路完成六次修改预览和确认。五次真实 Codex 0.153.4 首轮请求分别核对 v1、待审核、v2、同版纠正和撤销。Claude 与 Codex 来源为文件样本，密封条目未披露。客户端读取两版原文，未写入会话证据。
 
-下一项按 M14 复用整理入口审核标注。真实同会话工具调用、压缩后去重、独立 Linux 宿主和模型任务收益仍待验证。
+下一项按 M15 对照关闭、最短常驻指令和原生 Skill，记录每步上下文增量。M14 尚待把派生来源链带入审核视图。真实同会话工具调用、压缩后去重、独立 Linux 宿主和模型任务收益仍待验证。
 
 ## 下一会话的核心问题
 

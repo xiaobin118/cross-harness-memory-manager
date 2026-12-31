@@ -239,7 +239,9 @@ impl<K: KeyProvider> Store<'_, K> {
                     vec!["unverified-source"]
                 } else {
                     pack.items.push(ContextItem {
-                        binding_snapshot: crate::model::identity(&entry.bindings)?,
+                        // Restoring a backup can reuse a binding position and
+                        // version for a different snapshot on a second branch.
+                        binding_snapshot: crate::model::identity((&entry.bindings, &entry.body))?,
                         capture_warnings: entry.capture_warnings.clone(),
                         memory_id: d.memory_id.clone(),
                         version: d.version,

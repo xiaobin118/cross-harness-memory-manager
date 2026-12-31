@@ -21,9 +21,10 @@ const report = await isolated('layered-sources',async ({dir,project,env}) => {
   for (const folder of [claude,codex,join(project,'.git')]) await mkdir(folder);
   await writeFile(join(claude,'shared.md'),'stylefixture 学习时喜欢中文详解。');
   await writeFile(join(codex,'MEMORY.md'),'sealedfixture Self-Attention');
-  async function cli(args,input = '') {
-    const result = await run(chm,['--state-dir',state,'--json','memory',...args,'--project','demo'],
-      {env,cwd:project,input});
+  const invoke = (args,input = '') => run(chm,
+    ['--state-dir',state,'--json','memory',...args,'--project','demo'],{env,cwd:project,input});
+  async function cli(args,input) {
+    const result = await invoke(args,input);
     assert.equal(result.code,0);
     return JSON.parse(result.stdout);
   }
@@ -48,9 +49,39 @@ const report = await isolated('layered-sources',async ({dir,project,env}) => {
   const math = card(pins.dsh,'已练习矩阵乘法','knowledge');
   const style = card(pins.claude,'学习时偏好中文详解','preference');
   const denied = card(pins.codex,'sealedhint','background');
-  const save = (...codex_cards) => writeFile(join(state,'recall.json'),JSON.stringify({
-    schema_version:1,projects:[{cwd:project,project:'demo'}],codex_cards,
-  }));
+  const config = join(state,'recall.json');
+  const routes = {schema_version:1,projects:[{cwd:project,project:'demo'}]};
+  const command = ['agent','cards','--edit-stdin'];
+  const proposal = ({project,...fields}) => JSON.stringify({action:'set',...fields});
+  const reviews = [];
+  async function review(before,after) {
+    const {memory_id,version} = after ?? before;
+    const input = after ? proposal(after) : JSON.stringify({action:'remove',memory_id,version});
+    const original = await readFile(config);
+    const {cards:preview} = await cli(command,input);
+    assert.deepEqual(await readFile(config),original);
+    assert.equal(preview.applied,false);
+    assert.equal(preview.global,false);
+    assert.ok(preview.token);
+    function metadata(item,expected) {
+      if (!expected) return assert.equal(item,null);
+      for (const field of ['memory_id','version','kind','evidence','topics']) {
+        assert.deepEqual(item[field],expected[field]);
+      }
+    }
+    metadata(preview.before,before);
+    assert.ok(!preview.before || !('hint' in preview.before));
+    metadata(preview.after,after);
+    if (after) assert.equal(preview.after.hint,after.hint);
+    const result = await cli([...command,'--apply',preview.token],input);
+    assert.equal(result.cards.applied,true);
+    const {cards:{items}} = await cli(['agent','cards']);
+    assert.ok(items.every(item => !('hint' in item) && item.global === false));
+    const matches = items.filter(item => item.memory_id === memory_id);
+    assert.equal(matches.length,Number(!!after));
+    metadata(matches[0] ?? null,after);
+    reviews.push({action:after ? 'set' : 'remove',kind:(after ?? before).kind,version});
+  }
   const requests = [];
   async function check(stage,...expected) {
     const {version,items,context} = await inspectCodexHints({chm,state,project,prompt,enabled:true,expected});
@@ -86,7 +117,15 @@ const report = await isolated('layered-sources',async ({dir,project,env}) => {
       assert.equal(item.body,markdown.replaceAll('\r\n','\n'));
       assert.ok(markdown.includes(version === 1 ? '已练习矩阵乘法' : '学到注意力权重'));
     }
-    await save(math,style,denied);
+    await writeFile(config,JSON.stringify(routes));
+    const refusal = await invoke(command,proposal(denied));
+    assert.ok(refusal.code > 0);
+    assert.doesNotMatch(refusal.stdout + refusal.stderr,/sealedhint|sealedfixture/);
+    assert.deepEqual(JSON.parse(await readFile(config,'utf8')),routes);
+    // A manually planted annotation must not bypass the independent read guard.
+    await writeFile(config,JSON.stringify({...routes,codex_cards:[denied]}));
+    await review(null,math);
+    await review(null,style);
     const old = await check('approved-v1',math,style);
     await verifyBody(old,1);
     const next = await write('mathfixture 学到注意力权重。',first.id);
@@ -99,19 +138,28 @@ const report = await isolated('layered-sources',async ({dir,project,env}) => {
     assert.match(read(old),/^CHM recall · no-match$/);
     await check('awaiting-review',style);
     const progress = card(updated.dsh,'学到注意力权重','progress');
-    await save(progress,style,denied);
+    await review(math,progress);
     const current = await check('approved-v2',progress,style);
     assert.notEqual(old,current);
     await verifyBody(current,2);
-    await save(denied);
-    await check('removed');
+    const corrected = {...progress,hint:'下次从注意力权重继续'};
+    await review(progress,corrected);
+    const revised = await check('corrected-v2',corrected,style);
+    assert.notEqual(revised,current);
     assert.match(read(current),/^CHM recall · no-match$/);
+    await verifyBody(revised,2);
+    await review(corrected,null);
+    await review(style,null);
+    assert.deepEqual(JSON.parse(await readFile(config,'utf8')).codex_cards,[denied]);
+    await check('removed');
+    assert.match(read(revised),/^CHM recall · no-match$/);
     assert.deepEqual((await cli(['evidence','list'])).items,[]);
   } finally {
     process.chdir(previous);
   }
   return {platform:process.platform,node:process.version,provider:'loopback mock',synthetic:true,
     dsh:first.host_version,mnemon:'0.2.12',native_writes:2,stable_ids:true,
-    fixtures:['claude/shared.md','codex/MEMORY.md'],requests,client_reads:[1,2],stored_evidence:0};
+    fixtures:['claude/shared.md','codex/MEMORY.md'],reviews,sealed_refused:true,
+    requests,client_reads:[1,2,2],stored_evidence:0};
 });
 console.log(JSON.stringify(report,null,2));

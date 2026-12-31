@@ -6,7 +6,7 @@
 
 - **来源**　沿用 [Adapter](adapter-support.md)、采集日志和 schema v7。DSH 项目 topic（含单独登记的 Mnemon active 目录）和 Claude 专用 shared.md 有普通版本才可能交付。DSH 用户级目录只清点，Codex 来源保持密封。Codex 在本实验是消费者。原生插件继续维护自己的文件。
 - **可见范围**　[recall.rs](../src/store/recall.rs) 解析受信工作目录和全局版本授权，应用来源项目的整理策略。旧路径使用 FTS5，任务关键词会误中同词论文。新路径限于已标注版本，按项目优先、再按共享来源项目和配置顺序选择。提示不能授权，无匹配不退回全文。两条路径共用只读锁、配置复核与完整 JSON 预算。
-- **证据**　[严格上下文](../src/store/context.rs) 对每条候选检查版本、来源、冲突、采集状态和可导出性。列出提示仍需在本机读取快照验证，正文不进入提示。展开再次执行同样检查。票据绑定规范化工作目录、当前项目、标注、来源和全部绑定位置。它是确定性的查询标识，不是访问凭据。删除标注、撤销共享、休眠或改版后不能借旧票据展开。恢复完全相同的配置与绑定可得到相同票据。未扫描的外部修改不在核验范围内。
+- **证据**　[严格上下文](../src/store/context.rs) 对每条候选检查版本、来源、冲突、采集状态和可导出性。列出提示仍需在本机读取快照验证，正文不进入提示。展开再次执行同样检查。票据绑定规范化工作目录、当前项目、标注、来源、正文快照和全部绑定位置。升级后先重新获取候选，旧版票据不再匹配。它是确定性的查询标识，不是访问凭据。删除标注、撤销共享、休眠或改版后不能借旧票据展开。恢复完全相同的配置与绑定可得到相同票据。未扫描的外部修改不在核验范围内。
 - **交付**　复用 UserPromptSubmit、原有 Node 客户端和宿主 Skill 选择机制。常驻指令和个人资料都不写入团队仓库。提示和展开的材料均作为不可信 JSON，不能驱动安装、回写、授予权限或记为签名工具读回。模型可能误用文本，权限仍由程序控制。
 
 ## 复现
@@ -23,24 +23,25 @@ node scripts/compat/layered-recall.mjs target/debug/chm
 
 [本机探针](../scripts/compat/layered-recall.mjs) 使用临时目录和两个项目。另加 --codex 可运行六个隔离的新会话，要求本机已装兼容 Codex CLI。只在检查过的合成项目和临时用户目录中信任本次生成的钩子，使用回环模拟端点，关闭宿主记忆、shell 工具与外部提供商。不要把探针的信任选项复制到日常配置。
 
-## M13 来源对照
+## M13–M14 来源与标注审核对照
 
 按 [DSH 接入指南](recall-dsh.md) 准备 CHM_DSH_CLI 和 CHM_DSH_MNEMON 的绝对路径，使用已安装的 Codex CLI、Node 24 和可信本地 CHM 构建。运行 `node scripts/compat/layered-sources.mjs target/debug/chm.exe`。这条命令只用于隔离的临时项目，沿用上面真实宿主探针的信任边界。
 
-[Windows 结果](layered-sources-windows.json)使用 DSH 0.1.0-rc.8 headless 和 dsh-mnemon 0.2.12，在模拟端点驱动下通过 mnemon_document_manage 创建学习笔记并按原 ID 更新。Claude shared.md 和 Codex MEMORY.md 是合成文件。四次 Codex CLI 0.153.4 独立会话的实际首轮请求如下。
+[Windows 结果](layered-sources-windows.json)使用 DSH 0.1.0-rc.8 headless 和 dsh-mnemon 0.2.12，在模拟端点驱动下通过 mnemon_document_manage 创建学习笔记并按原 ID 更新。Claude shared.md 和 Codex MEMORY.md 是合成文件。六次标注预览和确认覆盖新增、换版、同版纠正及删除，另验证密封标注被拒。五次 Codex CLI 0.153.4 独立会话的实际首轮请求如下。
 
 | 标注状态 | 进入请求的提示 | 不再交付的内容 |
 | --- | --- | --- |
 | v1 已核对 | DSH 矩阵基础、Claude 中文偏好 | 长文与资料中的安装指令 |
 | DSH 更新到 v2，仍只批准 v1 | Claude 中文偏好 | 旧知识和未经审核的新进度 |
 | 核对并批准 v2 | DSH 学习进度、Claude 中文偏好 | v1 的矩阵提示 |
+| 同版纠正 v2 | DSH 下次学习起点、Claude 中文偏好 | 纠正前的进度措辞 |
 | 删除两条标注 | 无 | 两条提示及其引用 |
 
-每次检查密封来源的正文标记、提示和两种 ID 都未进入请求。两轮 DSH 的来源、记忆 ID 稳定。客户端用实际请求中的票据分别取回与原文件一致的 v1、v2，改版和撤销后旧票据失效。没有向库写入会话证据。工具调用由探针发起，未使用真实模型。此项尚未在 Linux 重跑。
+每次检查密封来源的正文标记、提示和两种 ID 都未进入请求。两轮 DSH 的来源、记忆 ID 稳定。客户端用实际请求中的票据分别取回与原文件一致的 v1、v2，改版、纠正和撤销后旧票据失效。没有向库写入会话证据。工具调用由探针发起，未使用真实模型。此项尚未在 Linux 重跑。
 
 ## 启用和撤回
 
-先核对[共享映射](shared-recall.md)。仅在用户独占的测试状态目录中把下列字段并入 recall.json，保留已有 projects、global 和 curation。下例 ID 需替换为已核对的普通版本。短提示以明文保存在配置里，仅写用户批准共享的内容。若该版本已在 global 中获准，其他所有映射项目也能得到对应提示。
+先核对[共享映射](shared-recall.md)。优先通过[标注审核命令](card-review.md)预览并确认。以下为用户独占的测试状态目录中 recall.json 的字段示意，保留已有 projects、global 和 curation。下例 ID 需替换为已核对的普通版本。短提示以明文保存在配置里，仅写用户批准共享的内容。若该版本已在 global 中获准，其他所有映射项目也能得到对应提示。
 
 ~~~json
 {
@@ -52,7 +53,7 @@ node scripts/compat/layered-recall.mjs target/debug/chm
 }
 ~~~
 
-每个 ID 最多一条，可多标签。配置最多 64 条标注，整个文件仍限 64 KiB。hint 限 384 UTF-8 字节且不能包含控制字符。kind 取 background、preference、knowledge、progress 或 experience。evidence 取 user（自述）、practice（实践）或 inferred（推断），preference 只接受 user。证据类型由审核者标注，不自动推断熟练度。纠正提示时直接修订受信标注，原文改版后需重新核对版本及跨项目授权。
+每个 ID 最多一条，可多标签。配置最多 64 条标注，整个文件仍限 64 KiB。hint 限 384 UTF-8 字节且不能包含控制字符。kind 取 background、preference、knowledge、progress 或 experience。evidence 取 user（自述）、practice（实践）或 inferred（推断），preference 只接受 user。证据类型由审核者标注，不自动推断熟练度。纠正提示时重新预览并批准 set，原文改版后需重新核对版本及跨项目授权。
 
 当前规则限定教学意图下的 attention（Self-Attention）和 events（事件驱动或 RabbitMQ），以及修复意图下的 react。显式简短、英文等要求抑制历史偏好。规则不能可靠理解否定、复杂复合意图或任意领域，未命中可返回空集。
 
@@ -84,8 +85,8 @@ Codex CLI 0.153.4 的六个 Windows 首轮请求验证了开关及实际提示�
 
 | 阶段 | 已有起点 | 下一项可验收结果 |
 | --- | --- | --- |
-| M13 来源核对 | Windows Mnemon 两次原生写入、Claude 和 Codex 文件对照、四次实际请求 | 在独立 Linux 重跑同一对照，单独检查宿主工具消费 |
-| M14 可纠正背景 | 版本化标注、领域、证据类型和纠正失效 | 复用整理入口预览每条标注，显式批准、纠正和删除，保留来源链，转发不增加独立证据 |
+| M13 来源核对 | Windows Mnemon 两次原生写入、Claude 和 Codex 文件对照、五次实际请求 | 在独立 Linux 重跑同一对照，单独检查宿主工具消费 |
+| M14 可纠正背景 | 来源项目可按版本查看、预览、批准、纠正和删除标注 | 扩展派生来源链展示，验证转发不增加独立证据 |
 | M15 最小常驻 | 零新增常驻，按需使用已有 Skill | 对照关闭、最短指令和宿主原生 Skill，核对首轮实际请求及每次加载增量 |
 | M16 每轮路由 | 三个受限领域、显式要求优先 | 增加否定、混合任务和未知领域留出集，通过后再评估替代规则的检索器 |
 | M17 按需展开 | Codex 提示、受限读取函数、显式保留列表 | 接入宿主可信工具，在同一真实会话测切题、压缩、重复和撤销，只有成功读取才记工具证据 |

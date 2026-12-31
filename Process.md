@@ -78,6 +78,8 @@ cargo +stable test --locked --test recall --test context_cli --test load_status
 node --test integrations/recall-clients/hook.test.mjs integrations/recall-dsh/index.test.mjs scripts/compat/recall-clients.test.mjs
 ```
 
+标注审核的定向测试为 `cargo +stable test --locked --test recall cards::`。验收重点见[审核指南](docs/card-review.md)，Windows 上复验真实写入和消费可按[来源对照](docs/layered-recall.md)运行 `node scripts/compat/layered-sources.mjs target/debug/chm.exe`。
+
 运行分层实验时，先执行 `cargo +stable build --locked`，再运行 `node scripts/compat/layered-recall.mjs target/debug/chm`。Windows 改用 `target/debug/chm.exe`。可选 `--baseline` 只测对照，`--codex` 在临时目录启动真实 Codex CLI 并检查本地模拟端点收到的请求。
 
 在真实宿主上复验时，分别记录首轮提示、后续取文和最终任务结果。若只交付索引，不能把它计作完整正文已加载。沿用[三宿主验收流程](docs/shared-recall.md)的独立会话与停用对照，旧版完整正文测试继续保留。

@@ -90,6 +90,10 @@ pub(crate) fn requires_sealing(input: &SnapshotInput) -> bool {
         return true;
     }
     let path = input.evidence.relative_path.to_string_lossy();
+    has_sensitive_marker(path.as_bytes()) || has_sensitive_marker(&input.bytes)
+}
+
+pub(crate) fn has_sensitive_marker(value: &[u8]) -> bool {
     let markers = [
         "sensitive",
         "secret",
@@ -104,26 +108,22 @@ pub(crate) fn requires_sealing(input: &SnapshotInput) -> bool {
         "github_pat_",
         ".env",
     ];
-    [path.as_bytes(), input.bytes.as_slice()]
-        .iter()
-        .any(|value| {
-            let normalized = Zeroizing::new(
-                value
-                    .iter()
-                    .copied()
-                    .filter(|b| !b.is_ascii_whitespace() && !matches!(b, b'_' | b'-'))
-                    .collect::<Vec<_>>(),
-            );
-            markers.iter().any(|marker| {
-                let text = if marker.contains(['_', '-', ' ']) {
-                    *value
-                } else {
-                    normalized.as_slice()
-                };
-                text.windows(marker.len())
-                    .any(|s| s.eq_ignore_ascii_case(marker.as_bytes()))
-            })
-        })
+    let normalized = Zeroizing::new(
+        value
+            .iter()
+            .copied()
+            .filter(|b| !b.is_ascii_whitespace() && !matches!(b, b'_' | b'-'))
+            .collect::<Vec<_>>(),
+    );
+    markers.iter().any(|marker| {
+        let text = if marker.contains(['_', '-', ' ']) {
+            value
+        } else {
+            normalized.as_slice()
+        };
+        text.windows(marker.len())
+            .any(|s| s.eq_ignore_ascii_case(marker.as_bytes()))
+    })
 }
 
 fn snapshot_error(err: std::io::Error) -> Error {

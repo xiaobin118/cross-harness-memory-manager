@@ -11,6 +11,39 @@
     "claude/shared.md",
     "codex/MEMORY.md"
   ],
+  "reviews": [
+    {
+      "action": "set",
+      "kind": "knowledge",
+      "version": 1
+    },
+    {
+      "action": "set",
+      "kind": "preference",
+      "version": 1
+    },
+    {
+      "action": "set",
+      "kind": "progress",
+      "version": 2
+    },
+    {
+      "action": "set",
+      "kind": "progress",
+      "version": 2
+    },
+    {
+      "action": "remove",
+      "kind": "progress",
+      "version": 2
+    },
+    {
+      "action": "remove",
+      "kind": "preference",
+      "version": 1
+    }
+  ],
+  "sealed_refused": true,
   "requests": [
     {
       "stage": "approved-v1",
@@ -51,6 +84,20 @@
       ]
     },
     {
+      "stage": "corrected-v2",
+      "codex": "0.153.4",
+      "verified": [
+        [
+          "dsh",
+          2
+        ],
+        [
+          "claude",
+          1
+        ]
+      ]
+    },
+    {
       "stage": "removed",
       "codex": "0.153.4",
       "verified": []
@@ -58,6 +105,7 @@
   ],
   "client_reads": [
     1,
+    2,
     2
   ],
   "stored_evidence": 0

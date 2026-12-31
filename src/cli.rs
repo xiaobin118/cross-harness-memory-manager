@@ -195,6 +195,20 @@ enum Memory {
 
 #[derive(Subcommand)]
 enum AgentCommand {
+    /// Review this project's layered recall cards in an existing library.
+    Cards {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+        /// Include the approved hint for one selected revision.
+        #[arg(long, value_name = "ID@VERSION", conflicts_with_all = ["edit_stdin", "apply", "key_stdin"])]
+        show: Option<String>,
+        /// Preview one JSON edit from stdin (1 to 4096 bytes).
+        #[arg(long)]
+        edit_stdin: bool,
+        /// Commit the same edit with the token from its preview.
+        #[arg(long, requires = "edit_stdin", value_name = "TOKEN")]
+        apply: Option<String>,
+    },
     /// Edit just this project's recall policy, gated by the last curate result.
     Policy {
         #[arg(long)]
@@ -535,12 +549,13 @@ impl Cli {
                 Memory::LoadStatus {
                     evidence_stdin: true,
                     ..
-                } | Memory::Evidence(
-                    Evidence::Record { .. }
-                        | Evidence::Submit { .. }
-                        | Evidence::Serve { .. }
-                        | Evidence::Terminate { .. }
-                )
+                } | Memory::Agent(AgentCommand::Cards { .. })
+                    | Memory::Evidence(
+                        Evidence::Record { .. }
+                            | Evidence::Submit { .. }
+                            | Evidence::Serve { .. }
+                            | Evidence::Terminate { .. }
+                    )
             )
         {
             return Err(Error::InvalidInput);
@@ -612,7 +627,11 @@ impl Cli {
         {
             return self.manage(project, accept, locations);
         }
-        if !matches!(command, Memory::Agent(AgentCommand::Cursor { .. })) {
+        if matches!(command, Memory::Agent(AgentCommand::Cards { .. })) {
+            if !self.state_dir.join("memory.sqlite3").is_file() {
+                return Err(Error::RootUnavailable);
+            }
+        } else if !matches!(command, Memory::Agent(AgentCommand::Cursor { .. })) {
             std::fs::create_dir_all(&self.state_dir)?;
         }
         let state = dunce::canonicalize(&self.state_dir)?;
@@ -663,6 +682,45 @@ impl Cli {
                 );
             }
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
+            if let Memory::Agent(AgentCommand::Cards {
+                project,
+                show,
+                edit_stdin,
+                apply,
+            }) = command
+            {
+                if project.trim().is_empty() {
+                    return Err(Error::InvalidInput);
+                }
+                // Finish reading before opening SQLite or taking any review locks.
+                let edit = if *edit_stdin {
+                    let mut bytes = Vec::new();
+                    std::io::stdin()
+                        .lock()
+                        .take(4097)
+                        .read_to_end(&mut bytes)
+                        .map_err(|_| Error::InvalidInput)?;
+                    if bytes.len() > 4096 || bytes.iter().all(u8::is_ascii_whitespace) {
+                        return Err(Error::InvalidInput);
+                    }
+                    Some(bytes)
+                } else {
+                    None
+                };
+                // Keep the original path for component checks. Canonicalization
+                // alone would silently accept a linked parent.
+                let store = Store::open_for_cards(&self.state_dir.join("memory.sqlite3"), &vault)?;
+                if dunce::canonicalize(&self.state_dir)? != state {
+                    return Err(Error::Unstable);
+                }
+                if let Some(selection) = show {
+                    return self.print_result("cards", store.show_card(project, selection)?);
+                }
+                return self.print_result(
+                    "cards",
+                    store.review_cards(project, edit.as_deref(), apply.as_deref())?,
+                );
+            }
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Agent(subcommand) => match subcommand {
@@ -688,8 +746,8 @@ impl Cli {
                         self.print_result("curation", report)
                     }
                     AgentCommand::Manage { .. } => unreachable!("handled before opening the store"),
-                    AgentCommand::Cursor { .. } => {
-                        unreachable!("cursor uses a read-only connection")
+                    AgentCommand::Cursor { .. } | AgentCommand::Cards { .. } => {
+                        unreachable!("handled before opening the general store")
                     }
                     AgentCommand::Grant {
                         project,
