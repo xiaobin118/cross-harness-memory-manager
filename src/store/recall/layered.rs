@@ -1,54 +1,17 @@
 //! Opt-in, owner-reviewed annotations. No text from an imported topic can
 //! register itself as a hint, change a grant or select a tool.
-mod intent;
 mod review;
 #[cfg(test)]
 mod route_tests;
 mod source;
 
 use super::{Item, Report};
+use crate::domain::routing::{Card, Lookup, matches_card, valid};
 use crate::model::{Harness, SourceId, identity};
 use crate::{Result, store::ContextItem};
-pub(super) use intent::task;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 pub(super) use source::route;
-use std::{collections::HashSet, path::Path};
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Card {
-    project: String,
-    memory_id: String,
-    version: u64,
-    kind: String,
-    evidence: String,
-    topics: Vec<String>,
-    hint: String,
-}
-
-pub(super) fn valid(cards: &[Card]) -> bool {
-    let mut seen = HashSet::new();
-    cards.len() <= 64
-        && cards.iter().all(|c| {
-            !c.project.trim().is_empty()
-                && !c.memory_id.trim().is_empty()
-                && c.version > 0
-                && seen.insert(&c.memory_id)
-                && matches!(
-                    c.kind.as_str(),
-                    "knowledge" | "progress" | "preference" | "experience" | "background"
-                )
-                && matches!(c.evidence.as_str(), "user" | "practice" | "inferred")
-                && (c.kind != "preference" || c.evidence == "user")
-                && !c.topics.is_empty()
-                && c.topics
-                    .iter()
-                    .all(|t| matches!(t.as_str(), "attention" | "react" | "events"))
-                && !c.hint.trim().is_empty()
-                && c.hint.len() <= 384
-                && !c.hint.contains(char::is_control)
-        })
-}
+use std::path::Path;
 
 #[derive(Serialize)]
 pub(super) struct Hint {
@@ -61,15 +24,6 @@ pub(super) struct Hint {
     evidence: String,
     hint: String,
     ticket: String,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Lookup<'a> {
-    Suggest {
-        topic: &'static str,
-        explicit_style: bool,
-    },
-    Expand(&'a str),
 }
 
 pub(super) struct Route<'a> {
@@ -95,22 +49,7 @@ fn deliver(
         "global"
     };
     for card in route.cards {
-        if card.project != route.owner
-            || route.approved.is_some_and(|pins| {
-                !pins
-                    .iter()
-                    .any(|&(id, v, _)| id == card.memory_id && v == card.version)
-            })
-        {
-            continue;
-        }
-        if let Lookup::Suggest {
-            topic,
-            explicit_style,
-        } = route.lookup
-            && ((explicit_style && card.kind == "preference")
-                || !card.topics.iter().any(|t| t == topic))
-        {
+        if !matches_card(card, route.owner, route.approved, route.lookup) {
             continue;
         }
         // Legacy, manually written configuration may predate card review.

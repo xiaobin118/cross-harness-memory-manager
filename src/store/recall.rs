@@ -2,11 +2,14 @@
 //! supply a project or broaden an approved global revision at query time.
 mod layered;
 use super::{ContextItem, ContextPolicy, Store, load_status::Policy, query::SearchMode};
+use crate::domain::{
+    Plan,
+    routing::{Card, Lookup, valid},
+};
 use crate::{
     Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
     vault::Vault,
 };
-use layered::Card;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -107,7 +110,7 @@ impl Routes {
         let config: Self = serde_json::from_slice(&buf)?;
         let mut granted = HashSet::new();
         let mut owners = HashSet::new();
-        if !layered::valid(&config.codex_cards)
+        if !valid(&config.codex_cards)
             || config.schema_version != SCHEMA_VERSION
             || config
                 .curation
@@ -172,7 +175,7 @@ enum Item {
 }
 
 #[derive(Serialize)]
-struct Report {
+pub(crate) struct Report {
     schema_version: u32,
     status: &'static str,
     items: Vec<Item>,
@@ -181,7 +184,7 @@ struct Report {
 }
 
 impl Report {
-    fn empty(status: &'static str) -> Self {
+    pub(crate) fn empty(status: &'static str) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             status,
@@ -193,7 +196,7 @@ impl Report {
 
     // Charge the serialized envelope (including escaping, scope and newline).
     // Never send a partial body or a mismatched ID. Drop only a suffix.
-    fn render(mut self, max_bytes: usize) -> Result<Vec<u8>> {
+    pub(crate) fn render(mut self, max_bytes: usize) -> Result<Vec<u8>> {
         loop {
             let mut json = serde_json::to_vec(&self)?;
             json.push(b'\n');
@@ -209,13 +212,6 @@ impl Report {
             }
         }
     }
-}
-
-#[derive(Clone, Copy)]
-pub enum RecallRequest<'a> {
-    Full(&'a str),
-    LayeredCodex(&'a str),
-    ExpandCodex(&'a str),
 }
 
 impl<'a, K> Store<'a, K> {
@@ -247,10 +243,10 @@ fn existing_lock(state: &Path, name: &str) -> Result<File> {
     Ok(File::open(path)?)
 }
 
-fn collect(
+pub(crate) fn collect<'a>(
     state: &Path,
     cwd: &Path,
-    request: RecallRequest<'_>,
+    decide: impl FnOnce() -> Option<Plan<'a>>,
     max_items: usize,
     max_bytes: usize,
 ) -> Result<Report> {
@@ -264,22 +260,8 @@ fn collect(
     };
     // Resolve a turn once, before any per-owner work. An opt-out should
     // not inspect grants, source snapshots or curation history.
-    enum Plan<'a> {
-        Full(&'a str),
-        Layered(layered::Lookup<'a>),
-    }
-    let plan = match request {
-        RecallRequest::Full(query) => Plan::Full(query.trim()),
-        RecallRequest::ExpandCodex(ticket) => Plan::Layered(layered::Lookup::Expand(ticket)),
-        RecallRequest::LayeredCodex(query) => {
-            let Some((topic, explicit_style)) = layered::task(query) else {
-                return Ok(Report::empty("no-match"));
-            };
-            Plan::Layered(layered::Lookup::Suggest {
-                topic,
-                explicit_style,
-            })
-        }
+    let Some(plan) = decide() else {
+        return Ok(Report::empty("no-match"));
     };
     // Use existing files only. Even a missing or older library must not be
     // initialized or migrated by a session-start hook. Fail fast on contention.
@@ -365,7 +347,7 @@ fn collect(
                     },
                 )?;
                 if report.truncated
-                    || (matches!(lookup, layered::Lookup::Expand(_)) && !report.items.is_empty())
+                    || (matches!(lookup, Lookup::Expand(_)) && !report.items.is_empty())
                 {
                     break;
                 }
@@ -435,46 +417,4 @@ fn collect(
         report.warnings.first().copied().unwrap_or("no-match")
     };
     Ok(report)
-}
-
-pub fn recall(
-    state: &Path,
-    cwd: &Path,
-    query: &str,
-    max_items: usize,
-    max_bytes: usize,
-) -> Result<Vec<u8>> {
-    recall_request(state, cwd, RecallRequest::Full(query), max_items, max_bytes)
-}
-
-pub fn recall_request(
-    state: &Path,
-    cwd: &Path,
-    request: RecallRequest<'_>,
-    max_items: usize,
-    max_bytes: usize,
-) -> Result<Vec<u8>> {
-    let query = match request {
-        RecallRequest::Full(q) | RecallRequest::LayeredCodex(q) | RecallRequest::ExpandCodex(q) => {
-            q
-        }
-    };
-    if query.len() > 16384
-        || query.contains('\0')
-        || query.trim().is_empty()
-        || !(1..=32).contains(&max_items)
-        || !(1..=262144).contains(&max_bytes)
-    {
-        return Err(Error::InvalidInput);
-    }
-    let report = match collect(state, cwd, request, max_items, max_bytes) {
-        Ok(report) => report,
-        Err(Error::Json(_) | Error::InvalidInput | Error::UnsafePath) => {
-            Report::empty("invalid-config")
-        }
-        Err(Error::CaptureNotClean) => Report::empty("capture-not-clean"),
-        Err(Error::StaleVersion | Error::Missing) => Report::empty("stale-version"),
-        Err(_) => Report::empty("unavailable"),
-    };
-    report.render(max_bytes)
 }

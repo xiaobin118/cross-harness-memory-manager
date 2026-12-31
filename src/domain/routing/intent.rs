@@ -7,7 +7,7 @@ mod lexicon;
 
 use lexicon::{Action, Priority, classify, normalize, refuses_memory};
 
-pub(in crate::store::recall) fn task(query: &str) -> Option<(&'static str, bool)> {
+pub(crate) fn task(query: &str) -> Option<(&'static str, bool)> {
     if refuses_memory(query) {
         return None;
     }

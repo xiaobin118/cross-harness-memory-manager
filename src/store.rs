@@ -6,7 +6,7 @@ mod event;
 mod load_status;
 mod materialize;
 mod query;
-mod recall;
+pub(crate) mod recall;
 pub use audit::AuditEvent;
 pub use context::{ContextItem, ContextPack, ContextPolicy, ContextWarning};
 pub use diagnose::Diagnosis;
@@ -15,7 +15,8 @@ pub use load_status::{
     LoadStatus, SIGNED_LIMIT, SessionReport, SignedOutcome, StoredEvidence, read_agent_cursor,
 };
 pub use query::MemorySummary;
-pub use recall::{RecallRequest, recall, recall_request};
+// Preserve the original library entry points for existing clients.
+pub use crate::application::recall::{RecallRequest, recall, recall_request};
 
 pub use event::{Decision, DecisionBatch, Receipt, Revision};
 

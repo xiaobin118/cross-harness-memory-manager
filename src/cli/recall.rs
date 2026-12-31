@@ -1,5 +1,5 @@
 use super::Cli;
-use chm::store::RecallRequest;
+use chm::application::recall::{RecallRequest, recall_request};
 use chm::{Error, Result};
 use clap::Args;
 use std::io::{Read, Write};
@@ -64,8 +64,7 @@ impl Cli {
             None if *layered_codex => RecallRequest::LayeredCodex(&text),
             None => RecallRequest::Full(&text),
         };
-        let bytes =
-            chm::store::recall_request(&self.state_dir, cwd, request, *max_items, *max_bytes)?;
+        let bytes = recall_request(&self.state_dir, cwd, request, *max_items, *max_bytes)?;
         std::io::stdout().lock().write_all(&bytes)?;
         Ok(())
     }
