@@ -88,6 +88,8 @@ node --test integrations/recall-clients/hook.test.mjs integrations/recall-dsh/in
 
 在真实宿主上复验时，分别记录首轮提示、后续取文和最终任务结果。若只交付索引，不能把它计作完整正文已加载。沿用[三宿主验收流程](docs/shared-recall.md)的独立会话与停用对照，旧版完整正文测试继续保留。
 
+改动会话工具、共享撤销或复核策略时，按[会话验收](docs/session-expansion.md)区分本轮新增提示、历史留存和实际工具结果。变更交付成本时运行[四组离线对照](docs/paired-session.md)，将固定规则与真实模型结果分开报告。
+
 ### Rust 快速检查
 
 从仓库根目录运行。下面的测试覆盖身份、CLI 闭环、发现、WSL、Agent 和召回。涉及其他模块时按上表补测。
