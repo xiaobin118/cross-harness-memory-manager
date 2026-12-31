@@ -400,3 +400,58 @@ fn approved_publication_credits_only_the_signed_output_and_rechecks_grants() {
         submit(&m.f, &new.sign(1, &report), true);
     }
 }
+
+#[test]
+fn signed_merge_read_neither_boosts_parents_nor_authorizes_derived_recall() {
+    use chm::store::{RecallRequest, recall_request};
+
+    let m = Merge::new(false);
+    m.publish();
+    let signer = Agent::grant(&m.f, &m.claude, 53);
+    let parents =
+        || m.f.run(&["agent", "curate", "--project", "demo"])["curation"]["items"].clone();
+    let before = parents();
+    assert_eq!(before.as_array().unwrap().len(), m.parents.len());
+    for id in &m.parents {
+        let item = before
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["memory_id"] == *id)
+            .unwrap();
+        assert_eq!(item["tool_sessions"], 0);
+        assert_eq!(item["last_tool_read_at"], Value::Null);
+        assert!(item["importance"].is_number());
+    }
+    let frame = signer.sign(1, &m.report());
+    assert_eq!(submit(&m.f, &frame, true)["inserted"], 1);
+    assert_eq!(submit(&m.f, &frame, true)["inserted"], 0);
+    assert_eq!(m.endpoint()["authenticated_sessions"], 1);
+    assert_eq!(parents(), before);
+
+    // Plant both the derived ID and a direct parent. Only the latter is
+    // exportable, even when the former has a signed tool read and a grant.
+    let cwd = dunce::canonicalize(m.f.dir()).unwrap();
+    let granted = |id: &str| json!({"project":"demo","memory_id":id,"version":1});
+    let card = |id: &str, hint: &str| {
+        json!({"project":"demo","memory_id":id,"version":1,
+        "kind":"knowledge","evidence":"user","topics":["attention"],"hint":hint})
+    };
+    let routes = json!({"schema_version":1,"projects":[{"cwd":cwd,"project":"consumer"}],
+        "global":[granted(&m.output),granted(&m.parents[0])],
+        "codex_cards":[card(&m.output,"merged-hint"),card(&m.parents[0],"direct-hint")]});
+    m.f.replace("state/recall.json", routes.to_string().as_bytes());
+    for query in [
+        RecallRequest::LayeredCodex("教我自注意力"),
+        RecallRequest::Full("marker"),
+    ] {
+        let bytes = recall_request(&cwd.join("state"), &cwd, query, 5, 16384).unwrap();
+        let reply: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["items"].as_array().unwrap().len(), 1, "{reply}");
+        assert_eq!(reply["items"][0]["memory_id"], m.parents[0]);
+        assert_eq!(reply["items"][0]["scope"], "global");
+        for marker in [&m.output[..], &m.binding, "merged-hint", "basil-marker"] {
+            assert!(!reply.to_string().contains(marker));
+        }
+    }
+}

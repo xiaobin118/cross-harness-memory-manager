@@ -1,3 +1,6 @@
+#[path = "common/age.rs"]
+mod age;
+
 use chm::{
     Result,
     keys::{DataKey, KeyProvider},
@@ -42,7 +45,7 @@ impl Fixture {
             Keys,
         )
         .unwrap();
-        let mut store = Store::open(&temp.path().join("db"), &vault).unwrap();
+        let mut store = Store::open(&temp.path().join("memory.sqlite3"), &vault).unwrap();
         let memory = scan(&mut store, slice::from_ref(&dsh))
             .unwrap()
             .remove(0)
@@ -60,11 +63,11 @@ impl Fixture {
     }
 
     fn store(&self) -> Store<'_, Keys> {
-        Store::open(&self.temp.path().join("db"), &self.vault).unwrap()
+        Store::open(&self.temp.path().join("memory.sqlite3"), &self.vault).unwrap()
     }
 
     fn db(&self) -> Connection {
-        Connection::open(self.temp.path().join("db")).unwrap()
+        Connection::open(self.temp.path().join("memory.sqlite3")).unwrap()
     }
 
     fn target(&self) -> PathBuf {
@@ -186,26 +189,79 @@ fn noop_confirmation_does_not_consume_the_previous_undo() {
 #[test]
 fn apply_then_observe_once() {
     let f = Fixture::new();
+    let roots = [f.dsh.clone(), f.claude.clone()];
+    for root in &roots {
+        chm::registry::add(f.temp.path(), root.clone()).unwrap();
+    }
+    // Put v1 in an older recency bucket. A projection accidentally refreshing
+    // its observation would otherwise pass when both events occur in one second.
+    age::revisions(f.temp.path(), 10);
+    let curation = || {
+        let view = serde_json::to_value(f.store().curate("demo").unwrap()).unwrap();
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        let item = &view["items"][0];
+        assert_eq!(item["memory_id"], f.memory);
+        assert_eq!(item["version"], 1);
+        assert_eq!(item["tool_sessions"], 0);
+        assert!(item.get("last_tool_read_at").unwrap().is_null());
+        (
+            item["observed_at"].as_i64().unwrap(),
+            item["importance"].as_u64().unwrap(),
+        )
+    };
+    let before = curation();
     let plan = f.plan(1);
+    let diff = f.store().projection_diff(&plan, &f.claude).unwrap();
+    assert_eq!(diff.plan.plan_id, plan);
+    assert_eq!(diff.plan.memory_id, f.memory);
+    assert_eq!(diff.plan.binding_id, f.binding);
+    assert_eq!(diff.before, None);
+    assert_eq!(diff.after.as_deref(), Some("A\r\n"));
     assert!(!f.target().exists());
-    let first = f.store().apply(&plan, &f.claude).unwrap();
+    let first = f.store().apply_exportable(&plan, &f.claude).unwrap();
     assert!(first.changed);
     assert_eq!(first.version, 1);
+    assert_eq!(first.operation_id, format!("op-{plan}"));
     assert_eq!(fs::read(f.target()).unwrap(), b"A\r\n");
     let check = || {
-        let item = scan(&mut f.store(), slice::from_ref(&f.claude))
-            .unwrap()
-            .remove(0);
-        assert_eq!(item.version, 1);
-        assert_eq!(item.memory_id, f.memory);
+        let rows = f.store().load_status("demo", None).unwrap();
+        assert_eq!(rows.len(), 2);
+        let origin = rows.iter().find(|r| r.harness == Harness::Dsh).unwrap();
+        let target = rows.iter().find(|r| r.harness == Harness::Claude).unwrap();
+        assert_ne!(origin.source_id, target.source_id);
+        assert_eq!(target.source_id, f.binding);
+        assert!(origin.publication_plan_id.is_none());
+        assert_eq!(target.publication_plan_id.as_ref(), Some(&plan));
+        assert_eq!(target.binding_position, first.position);
+        assert_eq!(target.file_published, "confirmed");
+        for row in rows {
+            assert_eq!(row.memory_id, f.memory);
+            assert_eq!(row.version, 1);
+            assert_eq!(row.session_loaded, "unknown");
+            assert_eq!(row.tool_read, "unknown");
+            assert_eq!(row.recorded_sessions, 0);
+            assert_eq!(row.authenticated_sessions, 0);
+        }
+        assert_eq!(curation(), before);
     };
-    check();
     let count = f.events();
-    f.store().rebuild().unwrap();
+    for pass in 0..2 {
+        if pass == 1 {
+            f.store().rebuild().unwrap();
+        }
+        let items = scan(&mut f.store(), &roots).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_ne!(items[0].source_id, items[1].source_id);
+        assert_eq!(items[1].source_id.as_str(), f.binding);
+        for item in items {
+            assert_eq!(item.version, 1);
+            assert_eq!(item.memory_id, f.memory);
+        }
+        check();
+    }
+    let retry = f.store().apply_exportable(&plan, &f.claude).unwrap();
+    assert_eq!(retry, first);
     check();
-    let retry = f.store().apply(&plan, &f.claude).unwrap();
-    assert_eq!(retry.operation_id, first.operation_id);
-    assert_eq!(retry.position, first.position);
     assert_eq!(f.events(), count);
     assert!(f.store().open_conflicts(&f.memory).unwrap().is_empty());
 }
