@@ -23,6 +23,7 @@ export interface Diagnosis extends Revision {
   reasons: string[];
 }
 export interface Endpoint extends Revision {
+  file_name?: string;
   source_id: string;
   root_id: string;
   harness: Harness;
@@ -69,7 +70,7 @@ interface Commands {
   roots: [object, { roots: Root[] }];
   health: [Scoped, { items: Health[] }];
   search: [Scoped & { query: string }, { memories: Revision[] }];
-  status: [Scoped, { items: Endpoint[] }];
+  status: [Scoped & { names?: boolean }, { items: Endpoint[] }];
   diagnose: [Scoped, { items: Diagnosis[] }];
   scan: [Scoped, { items: Revision[]; gaps: string[] }];
   context: [Scoped & Id & { version: number }, Context];

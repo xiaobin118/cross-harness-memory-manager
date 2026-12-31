@@ -32,6 +32,8 @@ pub enum Request {
     },
     Status {
         project: String,
+        #[serde(default)]
+        names: bool,
     },
     Diagnose {
         project: String,
@@ -90,7 +92,13 @@ impl Request {
             Search { project, query } => {
                 vec!["search".into(), scope(project), "--".into(), query.clone()]
             }
-            Status { project } => vec!["load-status".into(), scope(project)],
+            Status { project, names } => {
+                let mut args = vec!["load-status".into(), scope(project)];
+                if *names {
+                    args.push("--file-names".into());
+                }
+                args
+            }
             Diagnose { project } => vec!["diagnose".into(), scope(project)],
             Context {
                 project,

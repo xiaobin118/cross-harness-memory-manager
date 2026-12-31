@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import Markdown from "react-markdown";
 import {
   Alert, Button, Empty, Input, Spin, Table, Tag, Tooltip, Typography, type InputRef,
 } from "antd";
 import {
-  ArrowUpFromLine, CheckCircle2, FileText, GitPullRequest, LockKeyhole,
-  PanelRightOpen, Search, Undo2,
+  ArrowLeft, ArrowUpFromLine, BookOpen, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
+  CodeXml, FileText, GitPullRequest, LockKeyhole, Search, Undo2,
 } from "lucide-react";
 import {
-  clean, compactPath, explain, names, same, short, type Client, type Context, type Diagnosis,
+  clean, explain, names, same, short, type Client, type Context, type Diagnosis,
   type Endpoint, type Health, type Revision, type Root,
 } from "./api";
 import { Projection, Review } from "./Actions";
 
 export function RootTable({ roots, health }: { roots: Root[]; health: Health[] }) {
   const rows = roots.map(root => ({ ...root, ...health.find(h => h.root_id === root.id)! }));
-  return <div className="panel roots">
-    <h2>根目录与扫描状态</h2>
+  return <div className="page-scroll"><div className="page roots">
+    <h1>根目录与扫描状态</h1>
     <p>上次成功时间来自采集记录。磁盘上的后续修改需要重新扫描。</p>
     <Table rowKey="id" dataSource={rows} pagination={false} columns={[
       { title: "来源", render: (_, root) => <span className="source">{names[root.harness]}</span>, width: 92 },
@@ -29,7 +30,7 @@ export function RootTable({ roots, health }: { roots: Root[]; health: Health[] }
       { title: "上次成功", render: (_, h) => h.last_success_at ?
         new Date(h.last_success_at * 1000).toLocaleString("zh-CN", { hour12: false }) : "暂无记录", width: 194 },
     ]}/>
-  </div>;
+  </div></div>;
 }
 
 export interface BrowserProps {
@@ -43,10 +44,16 @@ export interface BrowserProps {
   finish: (text: string, error?: boolean) => void;
 }
 
-function Badge({ reasons }: Diagnosis) {
-  if (reasons.includes("restricted")) return <Tag icon={<LockKeyhole size={12}/>}>受限</Tag>;
-  if (reasons.includes("open-conflict")) return <Tag color="warning">冲突</Tag>;
-  return reasons.length ? <Tag>需复核</Tag> : <Tag color="success">可预览</Tag>;
+function title(entry: Diagnosis, sources: Endpoint[]) {
+  const label = sources.find(e => e.file_name && e.harness === "dsh")?.file_name
+    ?? sources.find(e => e.file_name)?.file_name;
+  return (!entry.reasons.length && label) || short(entry.memory_id);
+}
+
+function reason(entry: Diagnosis) {
+  if (entry.reasons.includes("restricted")) return "受限";
+  if (entry.reasons.includes("open-conflict")) return "冲突";
+  return entry.reasons.length ? "需复核" : "";
 }
 
 export function Browser(props: BrowserProps) {
@@ -58,16 +65,34 @@ export function Browser(props: BrowserProps) {
   const [hits, setHits] = useState<Revision[]>();
   const [error, setError] = useState("");
 
+  const last = useRef<HTMLButtonElement | null>(null);
+  const byMemory = useMemo(() => {
+    const map = new Map<string, Endpoint[]>();
+    for (const endpoint of endpoints) {
+      const key = endpoint.memory_id;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(endpoint);
+    }
+    return map;
+  }, [endpoints]);
+  function back() {
+    setId(undefined);
+    requestAnimationFrame(() => last.current?.focus({ preventScroll: true }));
+  }
   useEffect(() => {
     function focus(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && input.current) {
+      if (document.querySelector('[role="dialog"]') || e.defaultPrevented) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && input.current && !conflictsOnly) {
         e.preventDefault();
-        input.current.focus({ cursor: "all" });
+        setId(undefined);
+        requestAnimationFrame(() => input.current?.focus({ cursor: "all" }));
+      } else if (id && e.key === "Escape") {
+        back();
       }
     }
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
-  }, []);
+  }, [id, conflictsOnly]);
 
   useEffect(() => {
     let active = true;
@@ -91,47 +116,72 @@ export function Browser(props: BrowserProps) {
     setQuery(text.trim() ? text : "");
   }
 
-  return <div className="browser">
-    <div className="panel results">
-      <div className="search-panel">
-        <div className="row"><h2>{conflictsOnly ? "待处理的记忆" : "项目记忆"}</h2>
-          <span className="muted">{loading ? "检索中" : rows.length + " 条"}</span></div>
-        {!conflictsOnly && <Input.Search value={text} placeholder="搜索项目记忆  ·  Ctrl K"
+  const position = selected ? rows.indexOf(selected) : -1;
+  const label = conflictsOnly ? "待处理的记忆" : query ? "搜索结果" : "项目记忆";
+  const sourcesFor = (row: Diagnosis) => (byMemory.get(row.memory_id) ?? []).filter(e => same(e, row));
+  const titles = new Map<string, number>();
+  for (const row of rows) {
+    const key = title(row, sourcesFor(row));
+    titles.set(key, (titles.get(key) ?? 0) + 1);
+  }
+  return <>
+    <div className="page-scroll" hidden={!!selected}>
+      <div className="page library">
+        <div className="line page-heading"><h1>{label}</h1>
+          <span className="muted">{loading ? "检索中" : rows.length + " 条"}</span>
+        </div>
+        {!conflictsOnly && <Input className="search" value={text} placeholder="搜索项目记忆"
           ref={input} allowClear disabled={busy} aria-label="搜索项目记忆"
-          enterButton={<Search aria-label="搜索"/>}
+          prefix={<Search size={18}/>} suffix={text
+            ? <Button type="text" size="small" onClick={search} aria-label="搜索">搜索</Button>
+            : <kbd>Ctrl K</kbd>}
           onChange={e => {
             setText(e.target.value);
             if (!e.target.value && query) { setQuery(""); setId(undefined); }
-          }} onSearch={search}/>}
-        {query && <small className="break">检索词「{query}」</small>}
-      </div>
-      {error ? <Alert type="error" title="检索失败" description={error}/>
-        : <Table<Diagnosis> size="small" rowKey="memory_id" loading={loading} dataSource={rows}
-          pagination={rows.length > 40 ? { pageSize: 40, showSizeChanger: false, simple: true } : false}
-          rowClassName={entry => entry.memory_id === id ? "chosen" : ""}
-          onRow={entry => ({ onClick: () => setId(entry.memory_id) })}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
-            query ? "没有匹配的记忆" : conflictsOnly ? "没有待审阅的冲突" : "项目为空 · 扫描根目录以导入记忆"
-          }/> }}
-          columns={[
-            { title: "记忆 ID", render: (_, entry) => {
-              const sources = new Set(endpoints.filter(e => same(e, entry)).map(e => names[e.harness]));
+          }} onPressEnter={search}/>}
+        {query && query !== text && <div className="query-note break">当前结果来自「{query}」</div>}
+        {error ? <Alert type="error" title="检索失败" description={error}/>
+          : <Table<Diagnosis> className="entries" rowKey="memory_id" showHeader={false} loading={loading} dataSource={rows}
+            pagination={rows.length > 40 ? { pageSize: 40, showSizeChanger: false, simple: true } : false}
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
+              query ? "没有匹配的记忆" : conflictsOnly ? "没有待审阅的冲突" : "项目为空 · 扫描根目录以导入记忆"
+            }/> }}
+            columns={[{ render: (_, entry) => {
+              const sources = sourcesFor(entry);
+              const source = [...new Set(sources.map(e => names[e.harness]))].join(" · ");
+              const name = title(entry, sources);
+              const flag = reason(entry);
+              const Icon = flag === "受限" ? LockKeyhole : flag === "冲突" ? GitPullRequest : FileText;
               return <button type="button" className="entry" title={entry.memory_id}
-                aria-pressed={entry.memory_id === id} onClick={() => setId(entry.memory_id)}>
-                <code>{short(entry.memory_id)}</code>
-                <span className="line"><span>{[...sources].join(" · ") || "中央库"}</span><Badge {...entry}/></span>
+                onClick={e => { last.current = e.currentTarget; setId(entry.memory_id); }}>
+                <Icon size={18}/>
+                <span className="entry-name"><bdi>{name}</bdi>
+                  {(titles.get(name) ?? 0) > 1 && <code>{entry.memory_id.slice(0, 8)}</code>}
+                </span>
+                {flag && <span className="flag">{flag}</span>}
+                <span className="entry-source">{source || "中央库"}</span>
+                <span className="version">v{entry.version}</span>
+                <ChevronRight size={15}/>
               </button>;
-            } },
-            { title: "版本", width: 68, render: (_, entry) => <code>v{entry.version}</code> },
-          ]}/>}
+            } }]}/>}
+      </div>
     </div>
-    <div className="panel detail">
-      {selected ? <Detail key={selected.memory_id + selected.version + selected.reasons.join()} {...props} entry={selected}/>
-        : <div className="center"><Empty image={<PanelRightOpen size={52} strokeWidth={1.3}/>}
-          imageStyle={{ height: 52, color: "#8caca7" }} description={conflictsOnly ?
-            "选择左侧记忆，审阅来源分歧" : "选择左侧记忆，查看来源和上下文"}/></div>}
-    </div>
-  </div>;
+    {selected && <div key={selected.memory_id} className="page-scroll reader">
+      <div className="page article">
+        <div className="row reader-nav">
+          <Button type="text" icon={<ArrowLeft/>} onClick={back}>返回{label}</Button>
+          <div className="line">
+            <small>{position + 1} / {rows.length}</small>
+            <Button type="text" disabled={position === 0} aria-label="上一条" icon={<ChevronLeft/>}
+              onClick={() => setId(rows[position - 1].memory_id)}/>
+            <Button type="text" disabled={position === rows.length - 1} aria-label="下一条" icon={<ChevronRight/>}
+              onClick={() => setId(rows[position + 1].memory_id)}/>
+          </div>
+        </div>
+        <Detail key={JSON.stringify([selected.version, selected.reasons])} {...props} entry={selected}/>
+      </div>
+    </div>}
+  </>;
 }
 
 function Detail(props: BrowserProps & { entry: Diagnosis }) {
@@ -154,13 +204,24 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
   }, [call, deferred, project, entry]);
 
   const locked = entry.reasons.includes("restricted");
+  const [raw, setRaw] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   return <>
     <div className="row detail-title">
-      <div className="line"><h2>记忆详情</h2><Tag>v{entry.version}</Tag></div>
-      <div className="line">
+      <div className="line file-heading">
+        <FileText/><h2 tabIndex={-1} ref={heading}><bdi>{title(entry, sources)}</bdi></h2>
+        <span className="version">v{entry.version}</span>
+      </div>
+      <div className="line actions">
+        {item && <Tooltip title={raw ? "排版阅读" : "查看原文"}>
+          <Button type="text" aria-label={raw ? "排版阅读" : "查看原文"} icon={raw ? <BookOpen/> : <CodeXml/>}
+            onClick={() => setRaw(!raw)}/>
+        </Tooltip>}
         {conflict ? <Button type="primary" icon={<GitPullRequest/>} disabled={busy}
           onClick={() => setMode("review")}>审阅冲突</Button> : !locked && <>
-          <Button icon={<Undo2/>} disabled={busy || deferred} onClick={() => setMode("undo")}>撤销回写</Button>
+          <Tooltip title="撤销回写"><Button type="text" aria-label="撤销回写" icon={<Undo2/>}
+            disabled={busy || deferred} onClick={() => setMode("undo")}/></Tooltip>
           <Tooltip title={!targets.length ? "请使用 CLI 在当前项目登记独立的 Claude 根目录" : undefined}>
             <Button type="primary" icon={<ArrowUpFromLine/>}
               disabled={busy || !item || !targets.length} onClick={() => setMode("write")}>预览回写</Button>
@@ -168,24 +229,39 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
         </>}
       </div>
     </div>
-    <div className="identity"><span>记忆 ID</span><Typography.Text copyable>{entry.memory_id}</Typography.Text></div>
-    <div className="section-title line"><FileText/>上下文预览</div>
+    <article className="document">
     {deferred ? <Alert showIcon type={conflict ? "warning" : "info"}
       title={entry.reasons.map(explain).join(" · ")} />
       : error ? <Alert type="error" title={error} showIcon/>
       : !context ? <Spin/>
       : item ? <>
         {!!item.capture_warnings?.length && <Alert showIcon type="warning" title={item.capture_warnings.map(explain).join(" · ")}/>}
-        <pre className="context">{item.body || "（空正文）"}</pre>
+        <div className="context">
+          {raw ? <pre>{item.body || "（空正文）"}</pre> :
+            <Markdown skipHtml components={{
+              a: ({ children }) => <span>{children}</span>,
+              img: ({ alt }) => <span>{alt ? "[图片 · " + alt + "]" : "[图片]"}</span>,
+            }}>{item.body || "（空正文）"}</Markdown>}
+        </div>
       </> : <Alert type="warning" showIcon title={context.truncated ?
         "正文超出 CLI 预览预算（16 KiB），请使用 CLI 调整 --max-bytes。" :
         context.warnings.flatMap(w => w.reasons).map(explain).join(" · ") || "未返回此版本的正文"}/>}
 
-    <div className="row section-title">来源与加载状态<span className="hint">仅显示当前版本的记录</span></div>
-    {sources.length === 0 && <Alert type="info" title="暂无可核验的来源记录"/>}
-    {sources.map(endpoint =>
-      <Source key={endpoint.source_id} endpoint={endpoint} roots={roots}
-        origin={item?.source_id === endpoint.source_id}/>)}
+    </article>
+    <section className="sources">
+      <div className="row source-heading">
+        <h3>来源与加载状态</h3>
+        <div className="identity">
+          <Typography.Text copyable={{ text: entry.memory_id }}>
+            <Tooltip title={entry.memory_id}>记忆 ID <code>{entry.memory_id}</code></Tooltip>
+          </Typography.Text>
+        </div>
+      </div>
+      {sources.length === 0 && <p className="muted">暂无可核验的来源记录</p>}
+      {sources.map(endpoint =>
+        <Source key={endpoint.source_id} endpoint={endpoint} roots={roots}
+          origin={item?.source_id === endpoint.source_id}/>)}
+    </section>
     {mode === "review" && <Review {...props} sources={sources} close={() => setMode(undefined)}/>}
     {(mode === "write" || mode === "undo") &&
       <Projection {...props} targets={targets} mode={mode} close={() => setMode(undefined)}/>}
@@ -194,31 +270,31 @@ function Detail(props: BrowserProps & { entry: Diagnosis }) {
 
 function Source({ endpoint: e, roots, origin }: { endpoint: Endpoint; roots: Root[]; origin: boolean }) {
   const path = roots.find(root => root.id === e.root_id)?.path;
-  return <section className="endpoint">
-    <div className="row">
-      <div className="line">
-        <span className="source">{names[e.harness]}</span>
-        {origin && <Tag color="cyan">正文来源</Tag>}
+  const states = [
+    ["文件发布", e.file_published], ["会话加载", e.session_loaded], ["工具读取", e.tool_read],
+  ];
+  const known = states.filter(([, status]) => status !== "unknown");
+  return <details className="endpoint">
+    <summary>
+      <span className="source">{names[e.harness]}</span>
+      {origin && <small>正文来源</small>}
+      <span className="signal">
+        {known.length ? known.map(([label, status]) =>
+          <span key={label} className="confirmed"><CheckCircle2 size={14}/>{label}{status === "confirmed" ? "已确认" : "已报告"}</span>
+        ) : "暂无使用记录"}
+      </span>
+      <ChevronDown size={16}/>
+    </summary>
+    <div className="endpoint-info">
+      {path && <div className="break root-path">{path}</div>}
+      <div className="line source-id"><span>来源 ID</span>
+        <Typography.Text copyable>{e.source_id}</Typography.Text>
       </div>
-      <small>{e.recorded_sessions} 个会话 · {e.authenticated_sessions} 个已认证</small>
+      <small>绑定位置 {e.binding_position}　·　{e.recorded_sessions} 个会话　·　{e.authenticated_sessions} 个已认证</small>
+      <div className="indicators">
+        {states.map(([label, status]) => <span key={label}>{label}　{status === "confirmed" ? "已确认" :
+          status === "reported" ? "已报告" : "未知"}</span>)}
+      </div>
     </div>
-    {path && <Tooltip title={path}><div className="break root-path">{compactPath(path)}</div></Tooltip>}
-    <div className="line source-id"><span>来源 ID</span>
-      <Tooltip title={e.source_id}><Typography.Text copyable={{ text: e.source_id }}>{short(e.source_id)}</Typography.Text></Tooltip>
-      <small>绑定位置 {e.binding_position}</small>
-    </div>
-    <div className="indicators">
-      <Status label="文件发布" value={e.file_published}/>
-      <Status label="会话加载" value={e.session_loaded}/>
-      <Status label="工具读取" value={e.tool_read}/>
-    </div>
-  </section>;
-}
-
-function Status({ label, value }: { label: string; value: string }) {
-  const known = value === "reported" || value === "confirmed";
-  return <span className={known ? "confirmed" : ""}>
-    {known && <CheckCircle2 size={14}/>}{label}
-    <strong>{known ? value === "confirmed" ? "已确认" : "已报告" : "未知"}</strong>
-  </span>;
+  </details>;
 }

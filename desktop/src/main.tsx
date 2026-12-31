@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Alert, Button, ConfigProvider, Empty, Menu, Spin, Tree, Tooltip } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
-  BookOpen, ChevronRight, Database, FolderClosed, FolderOpen, Folders, GitPullRequest,
+  BookOpen, ChevronsUpDown, PanelLeft, FolderClosed, FolderOpen, Folders, GitPullRequest,
   HardDrive, RefreshCw, ScanLine, ShieldCheck, Terminal,
 } from "lucide-react";
 import { clean, client, compactPath, explain, selectState, wslLocation, type Client, type Root } from "./api";
@@ -19,7 +19,7 @@ const pages = {
 };
 
 function Brand() {
-  return <div className="brand"><img alt="" width={36} src={mark}/><strong>CHM</strong><span>记忆管理器</span></div>;
+  return <div className="brand"><img alt="" width={26} height={26} src={mark}/><strong>CHM</strong></div>;
 }
 
 interface WorkspaceProps {
@@ -31,6 +31,7 @@ interface WorkspaceProps {
 function Workspace({ dir, select, selectionError }: WorkspaceProps) {
   const call = useMemo(() => client(dir), [dir]);
   const wsl = wslLocation(dir);
+  const [compact, setCompact] = useState(false);
   const [roots, setRoots] = useState<Root[]>();
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState<Page>("memories");
@@ -92,17 +93,16 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
     }
   }
 
-  return <div className="app">
-    <aside>
+  return <div className={compact ? "app compact" : "app"}>
+    <aside hidden={compact}>
       <Brand />
       <div className="nav-body">
-        <div className="eyebrow">工作区</div>
         <Menu selectedKeys={[page]} onClick={e => setPage(e.key as Page)}
           items={Object.entries(pages).map(([key, value]) => ({
             key, icon: value.icon, disabled: !project || busy,
             label: key === "conflicts" && conflicts.length ? value.label + " · " + conflicts.length : value.label,
           }))} />
-        <div className="eyebrow row">项目<span className="count">{projects.length}</span></div>
+        <div className="eyebrow">项目</div>
         <Tree blockNode showIcon disabled={busy} selectedKeys={project ? [project] : []}
           treeData={projects.map(key => ({
             key, title: <span title={key}>{key}</span>, icon: project === key ? <FolderOpen/> : <FolderClosed/>,
@@ -115,26 +115,37 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
           }}/>
       </div>
       <div className="state">
-        {wsl ? <>
-          <div className="line source"><Terminal/><span className="break">WSL · {wsl.distro}</span></div>
-          <Tooltip title={wsl.path}><code className="path linux-path">{wsl.path}</code></Tooltip>
-        </> : <>
-          <div className="line"><HardDrive/>本地状态目录</div>
-          <Tooltip title={dir}><div className="path">{compactPath(dir, 2)}</div></Tooltip>
-        </>}
-        <Button block disabled={busy} icon={<FolderOpen />} onClick={select}>切换目录</Button>
+        <Tooltip title={wsl ? wsl.path : dir} placement="right">
+          <button className="state-picker" aria-label="切换目录" disabled={busy} onClick={select}>
+            {wsl ? <Terminal/> : <HardDrive/>}
+            <span className="state-text">
+              <span>{wsl ? "WSL · " + wsl.distro : "本地状态目录"}</span>
+              <span className="path">{wsl ? wsl.path : compactPath(dir, 2)}</span>
+            </span>
+            <ChevronsUpDown/>
+          </button>
+        </Tooltip>
       </div>
     </aside>
     <main>
       <header>
-        <div className="line crumbs"><FolderOpen/><span>{project ?? "本地"}</span><ChevronRight/><strong>{pages[page].label}</strong></div>
-        <div className="line">
-          {data && <Button type="text" disabled={busy} onClick={() => setPage("roots")}>
-            <i className={healthy === local.length ? "dot" : "dot warn"}/>
-            {healthy} / {local.length} 个根目录状态正常
-          </Button>}
-          <Tooltip title="刷新项目与状态"><Button aria-label="刷新" disabled={busy} icon={<RefreshCw />} onClick={reload}/></Tooltip>
-          <Button type="primary" disabled={!project || !!fatal} loading={busy} onClick={scan} icon={<ScanLine/>}>扫描项目</Button>
+        <div className="line crumbs">
+          <Tooltip title={compact ? "展开侧栏" : "收起侧栏"}>
+            <Button type="text" aria-label={compact ? "展开侧栏" : "收起侧栏"} aria-expanded={!compact}
+              onClick={() => setCompact(!compact)} icon={<PanelLeft/>}/>
+          </Tooltip>
+          <strong>{project ?? "本地"}</strong><span className="separator">/</span><span>{pages[page].label}</span>
+          {compact && wsl && <span className="host">WSL · {wsl.distro}</span>}
+        </div>
+        <div className="line tools">
+          {data && <Tooltip title={healthy + " / " + local.length + " 个根目录状态正常"}>
+            <Button type="text" className="health" disabled={busy} onClick={() => setPage("roots")}>
+              <i className={healthy === local.length ? "dot" : "dot warn"}/>
+              {healthy === local.length ? "状态正常" : "检查根目录"}
+            </Button>
+          </Tooltip>}
+          <Tooltip title="刷新项目与状态"><Button type="text" aria-label="刷新" disabled={busy} icon={<RefreshCw />} onClick={reload}/></Tooltip>
+          <Button disabled={!project || !!fatal} loading={busy} onClick={scan} icon={<ScanLine/>}>扫描项目</Button>
         </div>
       </header>
       <section className="content">
@@ -164,7 +175,11 @@ function Workspace({ dir, select, selectionError }: WorkspaceProps) {
 async function loadProject(call: Client, project: string) {
   const { items: health } = await call("health", { project });
   const { items: entries } = await call("diagnose", { project });
-  const { items: endpoints } = await call("status", { project });
+  // Older Linux sidecars can still open the library with ID-only labels.
+  const { items: endpoints } = await call("status", { project, names: true }).catch(error => {
+    if (error !== "invalid-arguments") throw error;
+    return call("status", { project });
+  });
   return { project, health, entries, endpoints };
 }
 
@@ -191,18 +206,17 @@ function App() {
   }
   if (dir) return <Workspace dir={dir} key={session} select={select} selectionError={error}/>;
   return <div className="welcome">
-    <Brand/>
     <div className="center">
       <div className="intro">
-        <div className="welcome-icon"><Database size={38}/></div>
+        <img className="welcome-icon" src={mark} alt="CHM" width={54} height={54}/>
         <h1>打开本地记忆库</h1>
-        <p>选择 CLI 使用的 CHM 状态目录，在同一处检索项目记忆、审阅冲突和预览回写。</p>
+        <p>选择 CHM 状态目录，继续查看和管理项目记忆。</p>
         {error && <Alert type="error" showIcon title={error} />}
         <Button size="large" loading={opening} type="primary" icon={<FolderOpen/>} onClick={select}>选择状态目录</Button>
-        <small className="line"><ShieldCheck/>仅在本机处理 · 打开旧库前请先备份，CLI 会自动升级</small>
+        <small className="line"><ShieldCheck/>仅在本机处理。旧库会自动升级，请先备份。</small>
         {/Windows/i.test(navigator.userAgent) && <div className="wsl-note">
           <strong className="line"><Terminal/>打开 WSL 记忆库</strong>
-          在目标发行版中，将 Linux 版 CHM 安装到默认用户的 <code>~/.local/bin/chm</code>。然后在目录选择器中输入状态目录的 UNC 路径，例如
+          将 Linux 版装到默认用户的 <code>~/.local/bin/chm</code>，在上方目录选择器中输入路径。
           <code className="wsl-example">\\wsl.localhost\Ubuntu\home\alex\.chm</code>
         </div>}
       </div>
@@ -213,14 +227,17 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <ConfigProvider locale={zhCN} theme={{
     token: {
-      colorPrimary: "#0d7067", colorText: "#182c31", colorTextSecondary: "#586b71", colorBorder: "#d7e1df",
-      borderRadius: 7, controlHeight: 36,
+      colorPrimary: "#202020", colorLink: "#424242", colorText: "#202020", colorTextSecondary: "#676767",
+      colorBorder: "#dedede", colorBgTextHover: "#0000000a", colorInfo: "#525252",
+      borderRadius: 10, controlHeight: 34,
       fontFamily: '"Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif',
     },
     components: {
-      Menu: { itemBg: "transparent", itemSelectedBg: "#dceee9", itemMarginInline: 0, itemHeight: 40 },
-      Tree: { colorBgContainer: "transparent", nodeSelectedBg: "#dceee9", titleHeight: 36 },
-      Button: { primaryShadow: "none", defaultShadow: "none" },
+      Menu: { itemBg: "transparent", itemSelectedBg: "#eaeaea", itemSelectedColor: "#171717",
+        itemHeight: 37, itemMarginInline: 0, itemMarginBlock: 2, itemBorderRadius: 9 },
+      Tree: { colorBgContainer: "transparent", nodeSelectedBg: "#ebebeb", titleHeight: 36 },
+      Button: { primaryShadow: "none", defaultShadow: "none", fontWeight: 500, borderRadius: 18 },
+      Modal: { borderRadiusLG: 18 },
     },
   }}><App/></ConfigProvider>,
 );

@@ -2,6 +2,16 @@
 
 桌面端打开已有的 CHM 状态目录。首次打开旧库会沿用 CLI 的升级流程，请先按[升级说明](../docs/feedback-termination.md)备份。试用时可以按[快速开始](../README.md)准备临时项目，在同一项目分别登记 DSH 和独立的 Claude 根目录。
 
+![在独立阅读页查看项目记忆](screenshots/search.png)
+
+## 浏览和阅读
+
+- 左上角的侧栏按钮可以收起项目导航。左下角的目录名称用于切换本地库或 WSL 发行版。
+- 按 **Ctrl+K** 聚焦搜索框，输入内容并回车。列表优先显示普通记忆的来源文件名，重名时附短 ID。悬停可核对完整记忆 ID。列表不会预取正文。
+- 打开记忆后，用右上角的箭头在结果间切换。按 **Esc** 返回原来的列表，或按 **Ctrl+K** 返回搜索框。预览或确认窗口打开期间，快捷键不会跳出当前操作。
+- 正文按 Markdown 排版。链接与图片只显示文字，不访问外部资源，原始 HTML 不渲染。点击右上角的「查看原文」可以核对完整文本和 Markdown 标记。回写差异始终使用原始文本。
+- 点击来源行可逐项检查文件发布、会话加载、工具读取、来源 ID 和绑定位置。缺少观测时这三项均保留「未知」。
+
 ## 在 Windows 打开 WSL 记忆库
 
 先[安装发行版内的 Linux CLI 并登记项目](../docs/wsl.md)。点击「选择状态目录」，输入例如 `\\wsl.localhost\Ubuntu\home\me\.chm` 或 `\\wsl$\Ubuntu\home\me\.chm`。检查侧栏中的发行版和 Linux 状态目录。所有操作交由该发行版默认用户的 `~/.local/bin/chm` 执行。切换库需要重新预览回写。管道密钥库请使用 CLI。
@@ -41,7 +51,7 @@ python scripts/verify_windows.py "$release/bundle/nsis/CHM_0.1.0_x64-setup.exe" 
 ## 操作与边界
 
 1. 选择传给 CLI `--state-dir` 的目录。在左侧切换项目，查看“根目录”中的上次成功采集时间和待投递记录。扫描只采集当前项目，磁盘上的新改动需要再次扫描。
-2. 按 Ctrl+K 聚焦搜索框，输入关键词并回车。空查询展示项目诊断清单，非空查询保持 `memory search` 的项目范围与排序。点选条目会用当前版本调用 `context --expect-version`，纯文本显示普通正文。受限或冲突条目跳过正文请求。路径过长时，悬停可查看完整路径。
+2. 空查询展示项目诊断清单，非空查询保持 `memory search` 的项目范围与排序。桌面端使用 [load-status --file-names](../docs/load-status.md) 取得本地文件名。旧版 Linux CLI 不支持时使用短 ID。只在点选条目后按当前版本调用 `context --expect-version`。受限或冲突条目跳过正文请求。
 3. 在“预览回写”中选择当前项目的 Claude 根目录。仅为 CHM 独占的 `shared.md` 勾选授权。生成预览会登记绑定并保存计划，取消保留绑定和计划，目标文件不变。核对差异后再确认。使用“撤销回写”从审计记录选择实际修改过文件的操作，预览反向计划后确认。
 4. 如果目标和预览基线发生分歧，查看“冲突审阅”。界面展示 CLI 允许的来源 ID 和版本，使用最新审阅令牌选择保留中央版本或采纳一个来源。一次裁决处理该记忆的所有开放分支，回写仍需预览。自定义正文裁决、根目录登记与管道密钥操作请用 [CLI](../docs/cli-reference.md)。
 5. 文件发布以确认收据为准。会话加载与工具读取分别显示本地记录的报告状态，未报告时显示未知。会话数与已认证会话数分列。
@@ -72,7 +82,7 @@ npm test
 
 设置 `CHM_SCREENSHOTS=1` 后运行测试可重新生成以下合成数据截图。
 
-[搜索与来源](screenshots/search.png) · [回写差异](screenshots/projection.png) · [发布状态](screenshots/published.png) · [撤销预览](screenshots/undo.png) · [冲突审阅](screenshots/review.png)
+[选择目录](screenshots/welcome.png) · [记忆列表](screenshots/library.png) · [阅读与来源](screenshots/search.png) · [回写差异](screenshots/projection.png) · [发布状态](screenshots/published.png) · [撤销预览](screenshots/undo.png) · [冲突审阅](screenshots/review.png)
 
 ### Windows 原生窗口实测
 

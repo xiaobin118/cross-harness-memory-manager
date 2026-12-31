@@ -98,6 +98,8 @@ test("scoped results, ordinary context, cancel, apply, undo, target drift and re
   await search.fill("构建缓存");
   await search.press("Enter");
   await expect(page.locator(".entry")).toHaveCount(results.length);
+  await expect(page.locator(".entry-name").filter({ hasText: "release.md" })).toHaveCount(1);
+  await screenshot(page, "library");
   expect(await page.locator(".entry").evaluateAll(buttons => buttons.map(b => b.getAttribute("title"))))
     .toEqual(results.map((r: { memory_id: string }) => r.memory_id));
   const select = async () => {
@@ -166,6 +168,63 @@ test("empty directory", async ({ page }, info) => {
   await expect(page.getByText(/空库/)).toBeVisible();
 });
 
+test("welcome screen shows one clear entry point", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "选择状态目录" })).toBeInViewport();
+  await screenshot(page, "welcome");
+});
+
+test("focused reader preserves navigation and leaves Markdown links and media inert", async ({ page }, info) => {
+  const { register, state, cli } = fixture(info);
+  const dsh = register("Orchard", "dsh");
+  const article = "# 交接笔记\n\n- 验证 **回归**\n\n[外部链接](https://example.invalid)\n" +
+    "![远程图片](https://example.invalid/pixel.png)\n\n<img src='https://example.invalid/raw.png'>";
+  writeFileSync(join(dsh, "交接笔记.md"), article);
+  writeFileSync(join(dsh, "清单.md"), "另一个回归条目");
+  cli("scan");
+  const external: string[] = [];
+  await page.route("https://example.invalid/**", route => {
+    external.push(route.request().url());
+    return route.abort();
+  });
+  const requests = await open(page, state);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect(page.getByText("交接笔记.md", { exact: true })).toBeVisible();
+  expect(requests).not.toContain("context");
+  await page.getByRole("button", { name: "收起侧栏" }).click();
+  await expect(page.locator("aside")).toBeHidden();
+  await page.getByRole("button", { name: "展开侧栏" }).click();
+  const search = page.getByPlaceholder(/搜索项目记忆/);
+  await search.fill("回归");
+  await search.press("Enter");
+  await expect(page.getByRole("heading", { name: "搜索结果" })).toBeVisible();
+  const target = page.locator(".entry").filter({ hasText: "交接笔记.md" });
+  await target.click();
+  await expect(search).toBeHidden();
+  await expect(page.locator(".context h1")).toHaveText("交接笔记");
+  await expect(page.locator(".context li strong")).toHaveText("回归");
+  await expect(page.locator(".context a,.context img")).toHaveCount(0);
+  await page.getByRole("button", { name: "查看原文" }).click();
+  await expect(page.locator(".context pre")).toHaveText(article);
+  await page.getByRole("button", { name: "排版阅读" }).click();
+  await page.locator(".endpoint summary").click();
+  await expect(page.getByText("绑定位置", { exact: false })).toBeVisible();
+  await expect(page.locator(".endpoint-info")).toContainText("文件发布");
+  await expect(page.getByRole("button", { name: "预览回写" })).toBeInViewport();
+  expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth &&
+    document.querySelector(".reader")!.scrollWidth <= document.querySelector(".reader")!.clientWidth)).toBeTruthy();
+  const next = page.getByRole("button", { name: "下一条" });
+  await (await next.isEnabled() ? next : page.getByRole("button", { name: "上一条" })).click();
+  await expect(page.locator(".context")).toHaveText("另一个回归条目");
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("回归");
+  await expect(target).toBeFocused();
+  await target.click();
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  expect(external).toEqual([]);
+});
+
 test("canceling a new target preserves context, a second target and undo", async ({ page }, info) => {
   const { register, state, cli } = fixture(info);
   const source = join(register("Fresh", "dsh"), "rules.md");
@@ -223,6 +282,7 @@ test("empty project, scan, no hit, project switch and failed scan", async ({ pag
   await page.getByRole("button", { name: "扫描项目" }).click();
   await page.locator(".entry").click();
   await expect(page.locator(".context")).toHaveText("图集");
+  await page.keyboard.press("Control+k");
   const search = page.getByPlaceholder(/搜索项目记忆/);
   await search.fill("--state-dir");
   await search.press("Enter");

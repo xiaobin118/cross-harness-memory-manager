@@ -98,9 +98,9 @@ export function Projection({
     okButtonProps={{ disabled: !diff && (!id || (!undo && !authorized)) }}
     okText={diff ? "确认" + label : "生成预览"}>
     <div className="modal-content">
-      <div className="line"><Tag>v{entry.version}</Tag><code>{entry.memory_id}</code></div>
+      <div className="line metadata"><Tag>v{entry.version}</Tag>记忆 ID <code>{entry.memory_id}</code></div>
       {diff && target ? <>
-        <div className="line"><Tag color="cyan">{actions[diff.plan.action]}</Tag>
+        <div className="line target"><Tag>{actions[diff.plan.action]}</Tag>
           <Tooltip title={targetPath(target)}><span className="break">{compactPath(targetPath(target), 4)}</span></Tooltip></div>
         <div className="diff">
           <div className="diff-header">
@@ -112,7 +112,9 @@ export function Projection({
               oldValue={diff.before ?? ""} newValue={diff.after ?? ""}/>
           </Suspense>
         </div>
-        <small>计划 ID　{diff.plan.plan_id}　·　执行前将再次核对目标及版本。</small>
+        <div className="row"><small>执行前将再次核对目标及版本。</small>
+          <Tooltip title={diff.plan.plan_id}><small>计划 ID　<code>{short(diff.plan.plan_id)}</code></small></Tooltip>
+        </div>
       </> : undo ? <>
         {!history && !error && <Spin/>}
         {history && (history.length ? <>
@@ -181,7 +183,7 @@ export function Review({ call, entry, close, finish, sources }: ActionProps & { 
     cancelButtonProps={{ disabled: running }} okButtonProps={{ disabled: !choice }}>
     <div className="modal-content">
       {error ? <Alert type="error" title={error}/> : !conflict ? <Spin/> : <>
-        <div>记忆 ID　<code>{conflict.memory_id}</code></div>
+        <div className="line metadata">记忆 ID <code>{conflict.memory_id}</code></div>
         <Alert type="warning" showIcon title="本次决定将关闭该记忆的全部开放分支"
           description="仅依据已扫描的来源记录裁决，CLI 不提供冲突正文。采纳来源会更新中央记忆，回写文件需另行确认。"/>
         <Radio.Group disabled={running} value={choice} onChange={e => setChoice(e.target.value)}>
