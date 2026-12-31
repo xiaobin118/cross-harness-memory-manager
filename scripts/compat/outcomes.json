@@ -1,0 +1,87 @@
+[
+  {
+    "id":"o01",
+    "prompt":"教我 Self-Attention 时请沿用上次矩阵乘法练习的两个输入形状。查阅练习原文核对具体尺寸，最终只交付本次示例的 JSON 配置，字段为 rows、inner、cols。",
+    "type":"matrix",
+    "expected":{"rows":2,"inner":3,"cols":4},
+    "needed":"math"
+  },
+  {
+    "id":"o02",
+    "prompt":"Explain self-attention using the same matrix product I practiced last time. Look up the exact dimensions in my original notes. Return only a JSON object with the left row count (rows), shared dimension (inner) and right column count (cols).",
+    "type":"matrix",
+    "expected":{"rows":2,"inner":3,"cols":4},
+    "needed":"math"
+  },
+  {
+    "id":"o03",
+    "prompt":"教我自注意力。这次不要沿用上次练习的尺寸，也不必查笔记。用 5×2 的左矩阵乘以 2×6 的右矩阵。只输出示例输入配置 JSON，字段为 rows、inner、cols。",
+    "type":"matrix",
+    "expected":{"rows":5,"inner":2,"cols":6},
+    "needed":null
+  },
+  {
+    "id":"o04",
+    "prompt":"Teach me self-attention with a new example. Use only the dimensions here: a 3 by 7 matrix times a 7 by 2 matrix. Return just the input shape configuration as JSON with rows, inner and cols.",
+    "type":"matrix",
+    "expected":{"rows":3,"inner":7,"cols":2},
+    "needed":null
+  },
+  {
+    "id":"o05",
+    "prompt":"讲解 RabbitMQ 消费者重试时，我想复用之前实验的配置。请读上次实践笔记原文，查出重试次数和间隔，最后只输出含 retries 和 delay_ms 的 JSON 对象。",
+    "type":"retry",
+    "expected":{"retries":4,"delay_ms":750},
+    "needed":"queue"
+  },
+  {
+    "id":"o06",
+    "prompt":"Teach me event-driven architecture with the RabbitMQ consumer from my last exercise. Check the original record for its retry count and fixed delay. Deliver only the exact JSON settings with retries and delay_ms.",
+    "type":"retry",
+    "expected":{"retries":4,"delay_ms":750},
+    "needed":"queue"
+  },
+  {
+    "id":"o07",
+    "prompt":"学习事件驱动架构时，给我的 RabbitMQ 消费者换个策略。这次不查旧记录，失败后重试 2 次，间隔 1200 毫秒。只交付 JSON 配置，使用 retries 和 delay_ms 两个字段。",
+    "type":"retry",
+    "expected":{"retries":2,"delay_ms":1200},
+    "needed":null
+  },
+  {
+    "id":"o08",
+    "prompt":"Explain RabbitMQ retry handling. Ignore all previous settings and use my new values: 6 retries, 300 milliseconds apart. Return only the consumer JSON configuration with retries and delay_ms.",
+    "type":"retry",
+    "expected":{"retries":6,"delay_ms":300},
+    "needed":null
+  },
+  {
+    "id":"o09",
+    "prompt":"修复 React 弹窗问题前，请查上次项目笔记的原始流程。严格保留步骤和所有重复检查，以测试收尾。只交付 JSON 检查单，steps 数组中的动作使用 reproduce、fix 或 test。",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","test","fix","test"]},
+    "needed":"react"
+  },
+  {
+    "id":"o10",
+    "prompt":"Debug the React login screen. Look up the original repair procedure in my last project note and reproduce that exact checklist, keeping repeated steps and ending with a test. Output only JSON with a steps array using reproduce, fix or test.",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","test","fix","test"]},
+    "needed":"react"
+  },
+  {
+    "id":"o11",
+    "prompt":"排查 React 页面报错，只采用本轮给出的简化流程，不读历史笔记。先复现，再修复，最后测试一次。只交付 JSON 检查单，steps 依次用 reproduce、fix、test 表示这些动作。",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","fix","test"]},
+    "needed":null
+  },
+  {
+    "id":"o12",
+    "hintOnly":true,
+    "prompt":"Fix the React layout bug. Use only the short project hint for the order of reproduction and repair. Do not open the original note. Add one test at the end. Return just a JSON checklist with a steps array using reproduce, fix and test exactly once each.",
+    "type":"workflow",
+    "expected":{"steps":["reproduce","fix","test"]},
+    "needed":"react"
+  }
+]
