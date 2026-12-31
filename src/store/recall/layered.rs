@@ -1,9 +1,17 @@
 //! Opt-in, owner-reviewed annotations. No text from an imported topic can
 //! register itself as a hint, change a grant or select a tool.
+mod intent;
 mod review;
-use super::{ContextPolicy, Error, Item, Report, Result, Store, SystemKeys};
+#[cfg(test)]
+mod route_tests;
+mod source;
+
+use super::{Item, Report};
 use crate::model::{Harness, SourceId, identity};
+use crate::{Result, store::ContextItem};
+pub(super) use intent::task;
 use serde::{Deserialize, Serialize};
+pub(super) use source::route;
 use std::{collections::HashSet, path::Path};
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -55,9 +63,6 @@ pub(super) struct Hint {
     ticket: String,
 }
 
-mod intent;
-pub(super) use intent::task;
-
 #[derive(Clone, Copy)]
 pub(super) enum Lookup<'a> {
     Suggest {
@@ -77,17 +82,18 @@ pub(super) struct Route<'a> {
     pub max_items: usize,
 }
 
-pub(super) fn route(
-    store: &Store<'_, SystemKeys>,
-    report: &mut Report,
+// Only the storage adapter calls this with a canonical workspace and a
+// verifier bound to the current read locks. Never prefetch all the cards.
+fn deliver(
     route: Route<'_>,
+    report: &mut Report,
+    mut verify: impl FnMut(&Card) -> Result<Option<ContextItem>>,
 ) -> Result<()> {
     let scope = if route.owner == route.project {
         "project"
     } else {
         "global"
     };
-    let cwd = dunce::canonicalize(route.cwd)?;
     for card in route.cards {
         if card.project != route.owner
             || route.approved.is_some_and(|pins| {
@@ -113,28 +119,13 @@ pub(super) fn route(
         }
         // This is a lookup key, never a capability. The prefix avoids
         // opening unrelated snapshots for an expansion request.
-        let key = identity(("codex-v1", &cwd, route.project, card))?;
+        let key = identity(("codex-v1", route.cwd, route.project, card))?;
         if let Lookup::Expand(t) = route.lookup
             && !t.starts_with(&key[..16])
         {
             continue;
         }
-        let policy = ContextPolicy {
-            versions: &[card.version],
-            bindings: &[],
-            require_clean: true,
-        };
-        let pack = match store.context_locked(
-            route.owner,
-            std::slice::from_ref(&card.memory_id),
-            policy,
-            || {},
-        ) {
-            Ok(pack) => pack,
-            Err(Error::Missing | Error::StaleVersion | Error::CaptureNotClean) => continue,
-            Err(e) => return Err(e),
-        };
-        let Some(item) = pack.items.into_iter().next() else {
+        let Some(item) = verify(card)? else {
             continue;
         };
         let snapshot = identity((&key, &item.source_id, &item.binding_snapshot))?;

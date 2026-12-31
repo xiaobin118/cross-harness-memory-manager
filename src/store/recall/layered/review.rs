@@ -1,10 +1,11 @@
 //! Owner-side card management. A review token pins the proposed change,
 //! existing routing policy and source snapshot. It never creates a grant.
-use super::{Card, ContextPolicy, Error, Result, Store, identity, valid};
+use super::{Card, identity, source::verified_source, valid};
 use crate::{
+    Error, Result,
     keys::KeyProvider,
     store::{
-        ContextItem, diagnose,
+        ContextItem, Store, diagnose,
         recall::{Routes, existing_lock},
     },
     vault::has_sensitive_marker,
@@ -49,20 +50,7 @@ impl<K: KeyProvider> Store<'_, K> {
         if has_sensitive_marker(card.hint.as_bytes()) {
             return Err(Error::InvalidInput);
         }
-        let policy = ContextPolicy {
-            versions: &[card.version],
-            bindings: &[],
-            require_clean: true,
-        };
-        self.context_locked(
-            &card.project,
-            std::slice::from_ref(&card.memory_id),
-            policy,
-            || {},
-        )?
-        .items
-        .pop()
-        .ok_or(Error::ProjectionDenied)
+        verified_source(self, card)?.ok_or(Error::ProjectionDenied)
     }
 
     pub fn show_card(&self, project: &str, selection: &str) -> Result<Value> {
