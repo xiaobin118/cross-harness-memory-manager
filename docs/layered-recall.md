@@ -55,7 +55,7 @@ node scripts/compat/layered-recall.mjs target/debug/chm
 
 每个 ID 最多一条，可多标签。配置最多 64 条标注，整个文件仍限 64 KiB。hint 限 384 UTF-8 字节且不能包含控制字符。kind 取 background、preference、knowledge、progress 或 experience。evidence 取 user（自述）、practice（实践）或 inferred（推断），preference 只接受 user。证据类型由审核者标注，不自动推断熟练度。纠正提示时重新预览并批准 set，原文改版后需重新核对版本及跨项目授权。
 
-当前规则限定教学意图下的 attention（Self-Attention）和 events（事件驱动或 RabbitMQ），以及修复意图下的 react。显式简短、英文等要求抑制历史偏好。规则不能可靠理解否定、复杂复合意图或任意领域，未命中可返回空集。
+当前规则限定教学意图下的 attention（Self-Attention）和 events（事件驱动或 RabbitMQ），以及修复意图下的 react。显式简短、英文等要求抑制历史偏好。[每轮路由](intent-routing.md)识别部分中英文否定、切题、任务优先级和记忆停用表达。多个目标难以判断时允许零召回。自然语言规则不能保证识别任意表达。
 
 ~~~sh
 chm --state-dir "$state" --json memory recall --cwd "$lab" --layered-codex --query "教我 Self-Attention"
@@ -105,7 +105,7 @@ Codex CLI 0.153.4 的六个 Windows 首轮请求验证了开关及实际提示�
 | M13 来源核对 | Windows Mnemon 两次原生写入、Claude 和 Codex 文件对照、五次实际请求 | 在独立 Linux 重跑同一对照，单独检查宿主工具消费 |
 | M14 可纠正背景 | 来源项目可按版本查看、预览、批准、纠正和删除标注 | 扩展派生来源链展示，验证转发不增加独立证据 |
 | M15 最小常驻 | Windows 首轮四组对照、完整 Skill 交付与增量 | 在 Linux 独立宿主复测，并验证多轮压缩后的加载行为 |
-| M16 每轮路由 | 三个受限领域、显式要求优先 | 增加否定、混合任务和未知领域留出集，通过后再评估替代规则的检索器 |
+| M16 每轮路由 | [58 条回归和 5 次真实首轮](intent-routing.md)，含否定、切题、优先级和禁用 | 扩大领域前再作独立盲测，对比召回收益和误用 |
 | M17 按需展开 | Codex 提示、受限读取函数、显式保留列表 | 接入宿主可信工具，在同一真实会话测切题、压缩、重复和撤销，只有成功读取才记工具证据 |
 | M18 撤销与循环 | 改版、绑定、密封、撤权回归 | 复用投影收据和派生来源，验证 A→B→A 不自我强化，撤权后所有路径均不再披露 |
 | M19 分类型复核 | 继承来源项目休眠与固定策略 | 以合成时钟比较稳定偏好、短期进度和实践经验，验证复核、恢复不会升级共享授权 |

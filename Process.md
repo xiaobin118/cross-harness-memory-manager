@@ -78,6 +78,8 @@ cargo +stable test --locked --test recall --test context_cli --test load_status
 node --test integrations/recall-clients/hook.test.mjs integrations/recall-dsh/index.test.mjs scripts/compat/recall-clients.test.mjs
 ```
 
+改动逐轮路由时，按[M16 对照方法](docs/intent-routing.md)同时复验两批已冻结用例。新用例在调优前独立记录首测，避免将针对已知样例的修正当作泛化成绩。
+
 运行 `node scripts/compat/layered-disclosure.mjs` 可在本机 Codex CLI 的临时项目复验常驻成本与原生技能加载。
 
 标注审核的定向测试为 `cargo +stable test --locked --test recall cards::`。验收重点见[审核指南](docs/card-review.md)，Windows 上复验真实写入和消费可按[来源对照](docs/layered-recall.md)运行 `node scripts/compat/layered-sources.mjs target/debug/chm.exe`。

@@ -1,0 +1,259 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "cases_sha256_lf": "8a32abb444b8fbb77b0477bf491c3d671b35fbd6e102cffa755baa5b6ae67c5c",
+  "units": "Matched, missed and extra hints per turn. Exact counts identical sets. Bytes count UTF-8 additionalContext.",
+  "before": {
+    "totals": {
+      "cases": 18,
+      "exact": 6,
+      "correct": 10,
+      "missed": 8,
+      "extra": 12,
+      "bytes": 8548
+    },
+    "precision": 0.4545,
+    "recall": 0.5556,
+    "by_group": {
+      "direct": {
+        "cases": 4,
+        "exact": 1,
+        "correct": 1,
+        "missed": 5,
+        "extra": 0,
+        "bytes": 448
+      },
+      "negation": {
+        "cases": 2,
+        "exact": 0,
+        "correct": 0,
+        "missed": 2,
+        "extra": 3,
+        "bytes": 1192
+      },
+      "disabled": {
+        "cases": 2,
+        "exact": 0,
+        "correct": 0,
+        "missed": 0,
+        "extra": 4,
+        "bytes": 1465
+      },
+      "switch": {
+        "cases": 2,
+        "exact": 1,
+        "correct": 2,
+        "missed": 1,
+        "extra": 1,
+        "bytes": 1169
+      },
+      "priority": {
+        "cases": 1,
+        "exact": 1,
+        "correct": 1,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 448
+      },
+      "ambiguous": {
+        "cases": 1,
+        "exact": 0,
+        "correct": 0,
+        "missed": 0,
+        "extra": 1,
+        "bytes": 448
+      },
+      "unknown": {
+        "cases": 2,
+        "exact": 1,
+        "correct": 0,
+        "missed": 0,
+        "extra": 1,
+        "bytes": 448
+      },
+      "override": {
+        "cases": 4,
+        "exact": 2,
+        "correct": 6,
+        "missed": 0,
+        "extra": 2,
+        "bytes": 2930
+      }
+    },
+    "errors": [
+      {
+        "id": "zh21",
+        "missed": [
+          "math",
+          "style"
+        ],
+        "extra": []
+      },
+      {
+        "id": "en21",
+        "missed": [
+          "queue",
+          "style"
+        ],
+        "extra": []
+      },
+      {
+        "id": "zh22",
+        "missed": [
+          "react"
+        ],
+        "extra": []
+      },
+      {
+        "id": "zh23",
+        "missed": [],
+        "extra": [
+          "queue",
+          "style"
+        ]
+      },
+      {
+        "id": "en23",
+        "missed": [
+          "queue",
+          "style"
+        ],
+        "extra": [
+          "react"
+        ]
+      },
+      {
+        "id": "zh24",
+        "missed": [],
+        "extra": [
+          "math",
+          "style"
+        ]
+      },
+      {
+        "id": "en24",
+        "missed": [],
+        "extra": [
+          "queue",
+          "style"
+        ]
+      },
+      {
+        "id": "zh25",
+        "missed": [
+          "queue"
+        ],
+        "extra": [
+          "math"
+        ]
+      },
+      {
+        "id": "en26",
+        "missed": [],
+        "extra": [
+          "react"
+        ]
+      },
+      {
+        "id": "zh27",
+        "missed": [],
+        "extra": [
+          "react"
+        ]
+      },
+      {
+        "id": "zh28",
+        "missed": [],
+        "extra": [
+          "style"
+        ]
+      },
+      {
+        "id": "en28",
+        "missed": [],
+        "extra": [
+          "style"
+        ]
+      }
+    ]
+  },
+  "after": {
+    "totals": {
+      "cases": 18,
+      "exact": 18,
+      "correct": 18,
+      "missed": 0,
+      "extra": 0,
+      "bytes": 7089
+    },
+    "precision": 1,
+    "recall": 1,
+    "by_group": {
+      "direct": {
+        "cases": 4,
+        "exact": 4,
+        "correct": 6,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 2361
+      },
+      "negation": {
+        "cases": 2,
+        "exact": 2,
+        "correct": 2,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 744
+      },
+      "disabled": {
+        "cases": 2,
+        "exact": 2,
+        "correct": 0,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 0
+      },
+      "switch": {
+        "cases": 2,
+        "exact": 2,
+        "correct": 3,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 1192
+      },
+      "priority": {
+        "cases": 1,
+        "exact": 1,
+        "correct": 1,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 448
+      },
+      "ambiguous": {
+        "cases": 1,
+        "exact": 1,
+        "correct": 0,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 0
+      },
+      "unknown": {
+        "cases": 2,
+        "exact": 2,
+        "correct": 0,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 0
+      },
+      "override": {
+        "cases": 4,
+        "exact": 4,
+        "correct": 6,
+        "missed": 0,
+        "extra": 0,
+        "bytes": 2344
+      }
+    },
+    "errors": []
+  }
+}

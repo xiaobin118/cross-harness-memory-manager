@@ -1,0 +1,37 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "codex": "0.153.4",
+  "provider": "loopback mock",
+  "synthetic": true,
+  "first_requests": [
+    {
+      "task": "repair",
+      "verified_hints": [
+        "react"
+      ]
+    },
+    {
+      "task": "opt-out",
+      "verified_hints": []
+    },
+    {
+      "task": "teach",
+      "verified_hints": [
+        "math",
+        "style"
+      ]
+    },
+    {
+      "task": "brief",
+      "verified_hints": [
+        "queue"
+      ]
+    },
+    {
+      "task": "calculation",
+      "verified_hints": []
+    }
+  ],
+  "model_task_success": null
+}
