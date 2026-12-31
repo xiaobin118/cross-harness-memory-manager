@@ -57,7 +57,7 @@ pub fn list(state: &Path) -> Result<Registry> {
     }
 }
 
-fn lock_file(state: &Path) -> Result<File> {
+pub(crate) fn lock_file(state: &Path) -> Result<File> {
     Ok(File::options()
         .create(true)
         .truncate(false)

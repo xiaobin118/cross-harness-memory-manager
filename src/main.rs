@@ -1,3 +1,4 @@
+mod analysis;
 mod cli;
 mod context_output;
 mod pipe_key;

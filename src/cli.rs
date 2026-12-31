@@ -183,6 +183,25 @@ enum Memory {
 
 #[derive(Subcommand)]
 enum AgentCommand {
+    /// Edit just this project's recall policy, gated by the last curate result.
+    Policy {
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        expected: String,
+        /// off, rank, 1..30 days, pin:ID@VERSION or unpin:ID@VERSION.
+        #[arg(long)]
+        edit: String,
+    },
+    /// Run the embedded local reviewer for explicit, versioned selections.
+    Analyze {
+        #[arg(long)]
+        project: String,
+        #[arg(long, required = true, value_name = "ID@VERSION")]
+        item: Vec<String>,
+        #[arg(long)]
+        semantic: bool,
+    },
     /// Inspect usage, importance and automatic recall eligibility without exporting text.
     Curate {
         #[arg(long)]
@@ -613,8 +632,26 @@ impl Cli {
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
                 Memory::Agent(subcommand) => match subcommand {
+                    AgentCommand::Policy {
+                        project,
+                        expected,
+                        edit,
+                    } => {
+                        store.edit_policy(project, expected, edit)?;
+                        self.print_result("saved", true)
+                    }
+                    AgentCommand::Analyze {
+                        project,
+                        item,
+                        semantic,
+                    } => self.print_result(
+                        "analysis",
+                        crate::analysis::run(&state, project, item, *semantic)?,
+                    ),
                     AgentCommand::Curate { project } => {
-                        self.print_result("curation", store.curate(project)?)
+                        let mut report = json!(store.curate(project)?);
+                        report["engines"] = crate::analysis::engines();
+                        self.print_result("curation", report)
                     }
                     AgentCommand::Manage { .. } => unreachable!("handled before opening the store"),
                     AgentCommand::Cursor { .. } => {

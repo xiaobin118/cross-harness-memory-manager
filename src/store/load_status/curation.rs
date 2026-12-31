@@ -1,23 +1,24 @@
 //! A reversible view of current, ordinary project memories. Never write usage
 //! from search, context export, a scan or a hook, even when no results remain.
 use super::{Endpoints, Kind, Store, TransactionBehavior, diagnose, history};
-use crate::{Result, model::check_components, store::recall::Routes};
+use crate::{Error, Result, collector, registry, store::recall::Routes};
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const DAY: i64 = 86_400;
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(in crate::store) struct Policy {
     pub(in crate::store) project: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     forget_after_days: Option<u8>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pinned: Vec<Pin>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Pin {
     memory_id: String,
@@ -37,6 +38,9 @@ impl Policy {
 
 #[derive(Serialize)]
 pub struct Curation {
+    policy_token: String,
+    mapped: bool,
+    pin_count: usize,
     as_of: i64,
     feedback_ranking: bool,
     forget_after_days: Option<u8>,
@@ -58,21 +62,83 @@ pub(in crate::store) struct Candidate {
 
 impl<K> Store<'_, K> {
     pub fn curate(&self, project: &str) -> Result<Curation> {
-        let dir = diagnose::state(&self.db)?;
-        let routes = if check_components(&dir.join("recall.json"))? {
-            Some(Routes::load(dir)?)
-        } else {
-            None
-        };
-        let policy = routes
-            .as_ref()
-            .and_then(|r| r.curation.iter().find(|p| p.project == project));
         self.with_endpoints(
             project,
             TransactionBehavior::Deferred,
             None,
-            |tx, scope, endpoints| report(tx, scope, endpoints, policy),
+            |tx, scope, endpoints| {
+                let (routes, token) = Routes::for_edit(diagnose::state(tx)?, project)?;
+                let rule = routes.curation.iter().find(|p| p.project == project);
+                let mut view = report(tx, scope, endpoints, rule)?;
+                view.policy_token = token;
+                view.mapped = routes.mapped(project);
+                Ok(view)
+            },
         )
+    }
+
+    pub fn edit_policy(&self, project: &str, expected: &str, edit: &str) -> Result<()> {
+        let dir = diagnose::state(&self.db)?;
+        let lock = registry::lock_file(dir)?;
+        lock.lock()?;
+        let _capture = collector::lock(dir)?;
+        if !registry::list(dir)?
+            .roots
+            .iter()
+            .any(|r| r.project() == project)
+        {
+            return Err(Error::ScopeMismatch);
+        }
+        let (mut routes, token) = Routes::for_edit(dir, project)?;
+        if token != expected {
+            return Err(Error::PolicyChanged);
+        }
+        let rules = &mut routes.curation;
+        let current = rules.iter_mut().find(|p| p.project == project);
+        if edit == "off" {
+            rules.retain(|p| p.project != project);
+        } else if let Some((action, value)) = edit.split_once(':') {
+            let rule = current.ok_or(Error::InvalidInput)?;
+            let (id, version) = value.split_once('@').ok_or(Error::InvalidInput)?;
+            let version = version.parse::<u64>().map_err(|_| Error::InvalidInput)?;
+            let selected = HashSet::from([id]);
+            let view = self.curate_locked(project, rule, Some(&selected))?;
+            let item = view
+                .items
+                .iter()
+                .find(|i| i.memory_id == id && i.version == version)
+                .ok_or(Error::StaleVersion)?;
+            if !matches!((action, item.pinned), ("pin", false) | ("unpin", true)) {
+                return Err(Error::InvalidInput);
+            }
+            rule.pinned.retain(|p| p.memory_id != id);
+            if action == "pin" {
+                rule.pinned.push(Pin {
+                    memory_id: id.into(),
+                    version,
+                });
+            }
+        } else {
+            let days = match edit {
+                "rank" => None,
+                _ => Some(
+                    edit.parse::<u8>()
+                        .ok()
+                        .filter(|n| (1..=30).contains(n))
+                        .ok_or(Error::InvalidInput)?,
+                ),
+            };
+            if let Some(rule) = current {
+                rule.forget_after_days = days;
+            } else {
+                rules.push(Policy {
+                    project: project.into(),
+                    forget_after_days: days,
+                    pinned: vec![],
+                });
+            }
+        }
+        routes.save(dir, project, expected)
     }
 
     pub(in crate::store) fn curate_locked(
@@ -164,6 +230,9 @@ fn report(
         });
     }
     Ok(Curation {
+        policy_token: String::new(),
+        mapped: false,
+        pin_count: rule.map_or(0, |p| p.pinned.len()),
         as_of: now,
         feedback_ranking: rule.is_some(),
         forget_after_days: window,

@@ -1,5 +1,81 @@
 use super::*;
 
+fn token(lab: &Lab) -> String {
+    lab.run(&["agent", "curate", "--project", "demo"])["curation"]["policy_token"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn policy_is_project_local_version_checked_and_rejects_concurrent_edits() {
+    let lab = Lab::new();
+    lab.put("topics/a.md", "orchard private");
+    lab.run(&["scan"]);
+    let id = lab.recall("work", "orchard")["items"][0]["memory_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let config = lab.state.join("recall.json");
+    let before = token(&lab);
+    configure(
+        &lab,
+        json!([{"project":"other","forget_after_days":5}]),
+        json!([{"project":"other","memory_id":"existing","version":1}]),
+    );
+    let old: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let request = |expected: &str, edit: &str| {
+        lab.cli()
+            .args([
+                "agent",
+                "policy",
+                "--project",
+                "demo",
+                "--expected",
+                expected,
+                "--edit",
+                edit,
+            ])
+            .output()
+            .unwrap()
+    };
+    assert!(!request(&before, "7").status.success());
+    assert!(request(&token(&lab), "7").status.success());
+    let current = token(&lab);
+    let unchanged = fs::read(&config).unwrap();
+    assert!(!request(&current, &format!("pin:{id}@2")).status.success());
+    assert_eq!(fs::read(&config).unwrap(), unchanged);
+    assert!(request(&current, &format!("pin:{id}@1")).status.success());
+    age::revisions(&lab.state, 10);
+    assert_eq!(lab.recall("work", "orchard")["status"], "ok");
+    assert!(!request(&current, "off").status.success());
+    assert!(
+        request(&token(&lab), &format!("unpin:{id}@1"))
+            .status
+            .success()
+    );
+    assert!(
+        lab.recall("work", "orchard")["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(request(&token(&lab), "rank").status.success());
+    assert_eq!(lab.recall("work", "orchard")["status"], "ok");
+    assert!(request(&token(&lab), "off").status.success());
+    let after: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    assert_eq!(after, old);
+    fs::remove_file(&config).unwrap();
+    assert!(request(&token(&lab), "30").status.success());
+    assert_eq!(lab.recall("work", "orchard")["status"], "unmapped");
+    let fresh: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    assert_eq!(fresh["projects"], json!([]));
+    assert_eq!(fresh["global"], json!([]));
+    fs::write(&config, b"broken").unwrap();
+    assert!(!request(&current, "rank").status.success());
+    assert_eq!(fs::read(&config).unwrap(), b"broken");
+}
+
 fn configure(lab: &Lab, curation: Value, global: Value) {
     lab.set(json!({"schema_version":1,
         "projects":[{"cwd":lab.dir.join("work"),"project":"demo"},

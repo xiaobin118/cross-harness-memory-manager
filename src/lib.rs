@@ -18,6 +18,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("recall policy changed, reload the project before editing")]
+    PolicyChanged,
+    #[error("local curation environment, selection or model unavailable")]
+    AnalysisUnavailable,
     #[error("agent grant or signature rejected")]
     AgentDenied,
     #[error("project evidence limit reached, forget a session or purge expired evidence")]
@@ -80,6 +84,8 @@ impl From<rusqlite::Error> for Error {
 impl Error {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::PolicyChanged => "policy-changed",
+            Self::AnalysisUnavailable => "analysis-unavailable",
             Self::AgentDenied => "agent-denied",
             Self::EvidenceFull => "evidence-full",
             Self::ProjectionDenied => "projection-denied",

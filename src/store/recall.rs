@@ -10,12 +10,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::File,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Routes {
     schema_version: u32,
@@ -26,14 +26,14 @@ pub(super) struct Routes {
     pub(super) curation: Vec<Policy>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Mapping {
     cwd: PathBuf,
     project: String,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Grant {
     project: String,
@@ -42,6 +42,48 @@ struct Grant {
 }
 
 impl Routes {
+    pub(super) fn for_edit(state: &Path, project: &str) -> Result<(Self, String)> {
+        let exists = check_components(&state.join("recall.json"))?;
+        let routes = if exists {
+            Self::load(state)?
+        } else {
+            Self {
+                schema_version: SCHEMA_VERSION,
+                projects: vec![],
+                global: vec![],
+                curation: vec![],
+            }
+        };
+        let token = crate::model::identity((project, exists, &routes))?;
+        Ok((routes, token))
+    }
+
+    pub(super) fn mapped(&self, project: &str) -> bool {
+        self.projects
+            .iter()
+            .any(|mapping| mapping.project == project)
+    }
+
+    // Called under the exclusive registry lock. Never change a mapping or grant.
+    pub(super) fn save(&self, state: &Path, project: &str, expected: &str) -> Result<()> {
+        let mut bytes = serde_json::to_vec_pretty(self)?;
+        if bytes.len() > 65536 {
+            bytes = serde_json::to_vec(self)?;
+        }
+        if bytes.len() > 65536 {
+            return Err(Error::InvalidInput);
+        }
+        let mut tmp = tempfile::NamedTempFile::new_in(state)?;
+        tmp.write_all(&bytes)?;
+        tmp.as_file().sync_all()?;
+        if Self::for_edit(state, project)?.1 != expected {
+            return Err(Error::PolicyChanged);
+        }
+        tmp.persist(state.join("recall.json"))
+            .map_err(|e| e.error)?;
+        Ok(())
+    }
+
     pub(super) fn load(state: &Path) -> Result<Self> {
         let file = state.join("recall.json");
         if !check_components(&file)? || !file.is_file() {
