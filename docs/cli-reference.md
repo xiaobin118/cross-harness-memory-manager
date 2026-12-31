@@ -6,6 +6,10 @@
 
 **升级提示**　首次正常打开中央库会自动升级到 schema v7。请先停止所有旧进程、备份整个状态目录和独立发送端、确认密钥可恢复。先升级接收端，再升级发送模块。旧版 CLI 无法读取升级后的库。建议先用临时目录试用。
 
+## 任务反馈
+
+[任务反馈指南](task-feedback.md)介绍 `memory activity record`、`observe`、`assess`、`list`、`forget`。它们使用现有项目映射与本地库，独立于 `memory evidence` 的会话回执。
+
 ## 从 Windows 调用 WSL
 
 在 Windows 库管理 WSL 来源时，`chm.exe --json memory wsl-list` 列出现有发行版。`memory discover` 和 `memory agent manage` 共用 `--wsl Ubuntu`、可选的 `--wsl-home /home/me`、`--workspace ~/work`、`--depth 2` 和 `--claude-memory /path/to/memory`。使用 Windows 本地 `--state-dir`，首次登记时重复相同的发现参数并传 `--accept ID`。后续直接执行本机 `memory scan --project demo`。仅在新库需要密封 Codex 数据且用户同意时，显式执行 Windows 命令 `chm.exe --state-dir STATE memory init-system-key`。已有标记或遗留密封文件时拒绝初始化。

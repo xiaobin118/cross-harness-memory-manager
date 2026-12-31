@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Pagination, Spin, Tag } from "antd";
 import { explain, names, short, type Client, type Endpoint, type Observation, type Root } from "./api";
+import { TaskHistory } from "./TaskHistory";
 import { HarnessActivity } from "./HarnessActivity";
 
 interface Props {
@@ -34,7 +35,7 @@ function Sessions({ call, project, endpoints }: Props) {
     </div>
     {error ? <Alert type="warning" showIcon title="无法读取会话记录" description={error}/> :
       !rows ? <Spin/> : !rows.length ?
-        <p>暂无回执。普通召回只在客户端提示，需由观察到加载或读取的报告方提交回执。刷新可查看新记录。</p> :
+        <p>暂无回执。任务记录与会话回执分开保存。观察到加载或读取的报告方提交回执后，刷新可查看新记录。</p> :
         <>
           {rows.slice((page - 1) * size, page * size).map((row, index) => {
             const source = endpoints.find(e => e.source_id === row.source_id &&
@@ -60,6 +61,7 @@ function Sessions({ call, project, endpoints }: Props) {
 export function Feedback(props: Props) {
   return <div className="page-scroll"><div className="page feedback-page">
     <h1>使用反馈</h1>
+    <TaskHistory call={props.call} project={props.project}/>
     <Sessions {...props}/>
     <HarnessActivity {...props}/>
   </div></div>;

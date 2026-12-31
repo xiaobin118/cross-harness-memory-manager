@@ -91,6 +91,9 @@ pub enum Request {
         #[serde(default)]
         names: bool,
     },
+    Activity {
+        project: String,
+    },
     Evidence {
         project: String,
     },
@@ -202,6 +205,7 @@ impl Request {
                 }
                 args
             }
+            Activity { project } => vec!["activity".into(), "list".into(), scope(project)],
             Evidence { project } => vec!["evidence".into(), "list".into(), scope(project)],
             Diagnose { project } => vec!["diagnose".into(), scope(project)],
             Curate { project } => vec!["agent".into(), "curate".into(), scope(project)],

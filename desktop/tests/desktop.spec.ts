@@ -678,3 +678,72 @@ test("usage feedback separates current binding reports from adoption and opens o
   await expect(signal("DSH 会话加载")).toHaveText("1");
   await expect(sessions).toContainText("历史或待刷新");
 });
+
+test("task feedback distinguishes source, consumer, output evidence and evaluated outcomes", async ({ page }, info) => {
+  const { register, state, cli } = fixture(info);
+  const project = "Learning";
+  const cwd = info.outputPath("workspace", "project");
+  mkdirSync(cwd);
+  writeFileSync(join(register(project, "dsh"), "topic.md"), "orchard synthetic marker");
+  writeFileSync(join(state, "recall.json"), JSON.stringify({
+    schema_version: 1, projects: [{ cwd, project }], global: [],
+  }));
+  cli("scan");
+  const calls = await open(page, state);
+  await page.getByRole("menuitem", { name: "使用反馈" }).click();
+  const tasks = page.getByRole("region", { name: "任务反馈" });
+  await expect(tasks).toContainText("--activity");
+  function activity(input: object, ...args: string[]) {
+    return JSON.parse(execFileSync(binary, ["--state-dir", state, "--json", "memory", "activity", ...args],
+      { encoding: "utf8", input: JSON.stringify(input) }));
+  }
+  const { memory_id, source_id, version, harness, scope } =
+    cli("recall", "--cwd", cwd, "--query", "orchard").items[0];
+  const revision = { memory_id, source_id, version };
+  const items = [{ ...revision, harness, scope, level: "body" }];
+  const { task } = activity({ consumer: "codex", status: "ok", items }, "record", "--cwd", cwd);
+  activity({ consumer: "claude", status: "no-match", items: [] }, "record", "--cwd", cwd);
+  activity({
+    observed: true, adoption: [{ ...revision, verdict: "matched" }], outcome: "accepted", attempts: 2,
+  }, "assess", "--project", project, "--task", task.task_id);
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(tasks).toContainText("已记录 2 个任务");
+  await expect(tasks).toContainText("已评估 1 个");
+  await expect(tasks).toContainText("100.0%");
+  const pending = tasks.locator("summary").filter({ hasText: "Claude" });
+  await expect(pending).toContainText("无匹配");
+  await expect(pending).toContainText("未核实");
+  await expect(pending).toContainText("待评估");
+  const codex = tasks.locator("summary").filter({ hasText: "Codex" });
+  await expect(codex).toContainText("已上报吻合");
+  await expect(codex).toContainText("通过 · 2 次");
+  await codex.click();
+  await expect(tasks).toContainText(task.task_id);
+  await expect(tasks).toContainText("DSH · 项目 · 正文");
+  await expect(tasks).toContainText("输出吻合");
+  await expect(tasks).not.toContainText("synthetic marker");
+  await expect(page.getByRole("region", { name: "会话记录" })).toContainText("暂无回执");
+  expect(calls).not.toContain("context");
+  await tasks.getByRole("heading").hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  activity({ consumer: "codex", status: "ok", items }, "observe", "--project", project, "--task", task.task_id);
+
+  // A matching output can still fail the task. A current instruction can supersede history.
+  for (const [consumer, verdict, outcome] of [
+    ["claude", "contradicted", "accepted"], ["dsh", "matched", "mismatch"],
+  ]) {
+    const { task } = activity({ consumer, status: "ok", items }, "record", "--cwd", cwd);
+    activity({
+      observed: true, adoption: [{ ...revision, verdict }], outcome, attempts: 1,
+    }, "assess", "--project", project, "--task", task.task_id);
+  }
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(tasks).toContainText("66.7%");
+  await expect(codex).toContainText("调用端已上报");
+  await codex.click();
+  await tasks.getByRole("heading").hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await screenshot(page, "task-feedback");
+  await expect(tasks.locator("summary").filter({ hasText: "1 条相悖" })).toContainText("通过 · 1 次");
+  await expect(tasks.locator("summary").filter({ hasText: "DSH" })).toContainText("未达要求");
+});

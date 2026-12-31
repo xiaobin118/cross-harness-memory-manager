@@ -1,0 +1,23 @@
+.task-history { margin: 20px 0; font-size: 13px; }
+.task-history p { color: var(--secondary); margin-top: 10px; }
+.task-history h2 { margin-bottom: 10px; }
+.task-summary {
+  display: flex; gap: 8%; flex-wrap: wrap; align-items: baseline; padding: 12px;
+  background: #f0f7f4; border-radius: 10px; color: #315949; margin-bottom: 12px;
+}
+.task-summary strong { margin-left: 4px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.task-record { border-bottom: 1px solid var(--line); }
+.task-columns, .task-record summary {
+  display: grid; grid-template-columns: 2.4fr 1fr 1fr 1.1fr 1.2fr 16px;
+  gap: 8px; align-items: center; padding: 10px 12px; overflow-wrap: anywhere;
+}
+.task-columns { color: var(--secondary); font-size: 12px; padding-block: 5px; }
+.task-record summary { cursor: pointer; list-style: none; border-radius: 8px; }
+.task-record summary:hover { background: var(--gray); }
+.task-record summary small { display: inline-block; white-space: nowrap; }
+.task-record[open] summary > svg { transform: rotate(180deg); }
+.task-record [data-outcome] { color: #9c4716; }
+.task-record [data-outcome="accepted"] { color: var(--success); }
+.task-detail { padding: 4px 12px 14px; display: grid; gap: 8px; }
+.task-detail .row { padding: 9px 12px; border-radius: 8px; background: var(--gray); flex-wrap: wrap; }
+.task-history .ant-pagination { margin-top: 12px; }

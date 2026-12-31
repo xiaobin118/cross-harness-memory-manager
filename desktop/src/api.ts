@@ -43,6 +43,27 @@ export interface Observation extends Revision {
   signed: boolean;
   current: boolean;
 }
+interface TaskSource extends Revision {
+  source_id: string;
+}
+export interface TaskActivity {
+  request_observed: boolean;
+  task_id: string;
+  recorded_at: number;
+  consumer: Harness;
+  status: string;
+  items: (TaskSource & {
+    harness: Harness;
+    scope: "project" | "global";
+    level: "hint" | "body" | "checklist";
+  })[];
+  assessment: {
+    observed: boolean;
+    adoption: (TaskSource & { verdict: "matched" | "contradicted" | "unknown" })[];
+    outcome: "accepted" | "mismatch" | "failed";
+    attempts: 1 | 2;
+  } | null;
+}
 export interface Context {
   items: (Revision & { body: string; source_id: string; capture_warnings?: string[] })[];
   warnings: Diagnosis[];
@@ -127,6 +148,7 @@ interface Commands {
   health: [Scoped, { items: Health[] }];
   search: [Scoped & { query: string }, { memories: Revision[] }];
   status: [Scoped & { names?: boolean }, { items: Endpoint[] }];
+  activity: [Scoped, { items: TaskActivity[] }];
   evidence: [Scoped, { items: Observation[] }];
   diagnose: [Scoped, { items: Diagnosis[] }];
   curate: [Scoped, { curation: Curation }];

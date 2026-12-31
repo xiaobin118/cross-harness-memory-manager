@@ -4,6 +4,8 @@ Windows x64、Node.js 24.15.0、[DSH CLI 0.1.0-rc.8](https://www.npmjs.com/packa
 
 新版插件在成功构建召回消息时向标准错误输出例如 `[chm-recall] 返回 1 条正文 · 来源 Claude`。该提示只含计数与固定来源标签。查看方式取决于宿主日志配置，普通插件不会自动提交[会话记录](../desktop/README.md#使用反馈)。已安装的插件需同步更新 `index.mjs`。
 
+可选的[自动任务记录与交付评估](task-feedback.md)支持按任务追踪消费方、核对实际模型请求和检查最终结果。默认关闭，单独启用自动记录不会生成签名回执。
+
 ## 一次配置
 
 1. 将 `chm` 和状态目录放在项目不可修改的可信位置。沿用 [Claude Code、Codex 的配置](recall-clients.md)中同一份 `recall.json`，例如在 `C:/local/chm-state/recall.json` 中配置下列项目。请将各示例路径换成实际绝对路径，Windows 需使用带盘符的本机绝对路径。
