@@ -4,7 +4,7 @@
 
 `dev/desktop-shared-recall` 基于 `dev/environment-discovery` 的 `a9ceb90`。中央库仍为 v7。先读[桌面启动、测试和截图](desktop/README.md)与[按任务共享记忆](docs/shared-recall.md)。桌面端调用同版本的 CLI，回写与撤销用 `projection diff` 预览，再通过 `apply --require-exportable` 确认。自动召回需要管理员维护状态目录中的 `recall.json`，不会改写个人宿主设置。
 
-Windows 本机的 [DSH topic](docs/shared-recall-windows.json) 和 [Mnemon 文档](docs/recall-mnemon-windows.json)记录区分了真实宿主发出的模型请求与 CHM 解析结果。普通召回不会产生加载回执。Windows [原生窗口与系统目录选择已实测](desktop/README.md#windows-原生窗口实测)。待在原生 Linux 复验三宿主请求和桌面操作，并分别验证安装包。
+Windows 本机的 [DSH topic](docs/shared-recall-windows.json) 和 [Mnemon 文档](docs/recall-mnemon-windows.json)记录区分了真实宿主发出的模型请求与 CHM 解析结果。普通召回不会产生加载回执。Windows [原生窗口与系统目录选择已实测](desktop/README.md#windows-原生窗口实测)。[集成评审](docs/desktop-recall-review.md)记录了两项修复、安装包内容核验和便携版启动结果。后续在干净的 Windows 用户环境验证安装和卸载，在[独立 Linux 环境](docs/native-linux-recall.md)复验三宿主请求、原生窗口与安装包。
 
 ## 当前基线
 
