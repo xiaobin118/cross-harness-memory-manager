@@ -84,4 +84,6 @@ node scripts/compat/recall-dsh-mnemon.mjs target/debug/chm.exe --all-hosts
 
 [Windows 三宿主实测](recall-mnemon-windows.json)共启动 14 个独立会话。创建、更新文档各用一个 DSH 写入会话，每个会话向回环服务发送两次请求。DSH、Claude Code 2.1.220 和 Codex 0.153.4 分别在 v1、v2 的新会话中自动载入对应正文，核对到相同的记忆和来源 ID。重复扫描后 ID、版本和绑定稳定。另六个会话分别验证各宿主停用接入和 CHM 程序缺失时仍能正常完成，且没有 CHM 正文。
 
+[Ubuntu 24.04 WSL2 单宿主实测](recall-mnemon-wsl.json)使用 Linux x64 版 Node.js 24.15.0 和 CHM，运行 `node scripts/compat/recall-dsh-mnemon.mjs target/debug/chm`。DSH 完成文档创建、更新、两次新会话召回和两项无注入对照。该记录不覆盖 Claude Code、Codex 或独立 Linux 内核。
+
 各版本只在全部读取核对通过后才用 [load-status 的一次性报告](load-status.md)验证 `session_loaded=reported`，`file_published` 与 `tool_read` 均保持 `unknown`，持久证据列表为空。该测试未覆盖 Web、Desktop、其他版本、真实模型自主调用或采纳记忆。

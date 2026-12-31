@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "platform": "linux",
+  "arch": "x64",
+  "node": "v24.15.0",
+  "synthetic": true,
+  "provider": "loopback mock",
+  "writer": "dsh",
+  "host_version": "0.1.0-rc.8",
+  "profile": "headless",
+  "mnemon": "0.2.12",
+  "write_tool": "mnemon_document_manage",
+  "stable_ids": true,
+  "rescan_stable": true,
+  "rounds": [
+    {
+      "version": 1,
+      "write_requests": 2,
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "f96c92cebf148086e15996cf02cec1cb",
+          "version": "0.1.0-rc.8",
+          "source_id": "c05608e1f424c7ef1e31e97f39dffe57ff4171c74ded08e4d1c8b0a543a0ef11",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 1
+        }
+      },
+      "transient_load_status": {
+        "session_loaded": "reported",
+        "file_published": "unknown",
+        "tool_read": "unknown",
+        "recorded_sessions": 0
+      }
+    },
+    {
+      "version": 2,
+      "write_requests": 2,
+      "hosts": {
+        "dsh": {
+          "host": "dsh",
+          "host_version": "0.1.0-rc.8",
+          "profile": "headless",
+          "requests": 1,
+          "mode": "automatic",
+          "memory_id": "f96c92cebf148086e15996cf02cec1cb",
+          "version": "0.1.0-rc.8",
+          "source_id": "c05608e1f424c7ef1e31e97f39dffe57ff4171c74ded08e4d1c8b0a543a0ef11",
+          "harness": "dsh",
+          "scope": "project",
+          "first_request_verified": true,
+          "session_loaded": true,
+          "body_verified": true,
+          "memory_version": 2
+        }
+      },
+      "transient_load_status": {
+        "session_loaded": "reported",
+        "file_published": "unknown",
+        "tool_read": "unknown",
+        "recorded_sessions": 0
+      }
+    }
+  ],
+  "controls": {
+    "disabled": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "disabled",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      }
+    },
+    "unavailable": {
+      "dsh": {
+        "host": "dsh",
+        "host_version": "0.1.0-rc.8",
+        "profile": "headless",
+        "requests": 1,
+        "mode": "unavailable",
+        "version": "0.1.0-rc.8",
+        "first_request_verified": true,
+        "session_loaded": "unknown"
+      }
+    }
+  },
+  "passed": true
+}
