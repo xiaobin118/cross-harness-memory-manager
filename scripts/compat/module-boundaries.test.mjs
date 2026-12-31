@@ -6,7 +6,8 @@ import test from 'node:test';
 test('recall clients stay independent of probes and pure evaluation stays offline',async () => {
   const clients = new URL('../../integrations/recall-clients/',import.meta.url).href;
   const evaluation = new URL('./evaluation/',import.meta.url).href;
-  const pure = ['request','generate','scoring'].map(name => evaluation+name+'.mjs');
+  const pure = ['request','generate','current-workflow','scoring'].map(name => evaluation+name+'.mjs');
+  pure.push(clients+'delivery.mjs');
   const edges = new Map();
   const hooks = registerHooks({
     resolve(specifier,context,next) {

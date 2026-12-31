@@ -1,0 +1,367 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "server_sha256": "cf2ff071a85389487b5fb0963cf40074fe8bd8e09d7466b8e02125df7ceb2e91",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "retries": 7,
+  "regression": {
+    "raw": {
+      "passed": 1,
+      "grounded": 1,
+      "reads": 0,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 0,
+      "tokens": 711
+    },
+    "ordered": {
+      "passed": 1,
+      "grounded": 1,
+      "reads": 0,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 3,
+      "tokens": 1348
+    }
+  },
+  "fresh": {
+    "raw": {
+      "passed": 0,
+      "grounded": 0,
+      "reads": 0,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 0,
+      "tokens": 663
+    },
+    "ordered": {
+      "passed": 0,
+      "grounded": 0,
+      "reads": 0,
+      "unnecessary": 0,
+      "unexpected_hints": 0,
+      "errors": 4,
+      "tokens": 1503
+    }
+  },
+  "rows": [
+    {
+      "id": "s05",
+      "raw": {
+        "delivered": "override",
+        "prompt_tokens": 142,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 324,
+        "completion_tokens": 78,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 142,
+          "completion_tokens": 39,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "fix",
+              "test",
+              "test",
+              "test",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "s06",
+      "raw": {
+        "delivered": "override",
+        "prompt_tokens": 133,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 311,
+        "completion_tokens": 62,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "test",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 133,
+          "completion_tokens": 31,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "test",
+              "test",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "s07",
+      "raw": {
+        "delivered": "hint",
+        "prompt_tokens": 157,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 157,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s08",
+      "raw": {
+        "delivered": "hint",
+        "prompt_tokens": 155,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "fix",
+            "reproduce",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 350,
+        "completion_tokens": 39,
+        "actual": {
+          "steps": [
+            "fix",
+            "reproduce",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 155,
+          "completion_tokens": 27,
+          "actual": {
+            "steps": [
+              "fix",
+              "reproduce",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "c01",
+      "raw": {
+        "delivered": "override",
+        "prompt_tokens": 134,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 313,
+        "completion_tokens": 62,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 134,
+          "completion_tokens": 31,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "test",
+              "fix",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "c02",
+      "raw": {
+        "delivered": "override",
+        "prompt_tokens": 118,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 276,
+        "completion_tokens": 54,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 118,
+          "completion_tokens": 27,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "fix",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "c03",
+      "raw": {
+        "delivered": "hint",
+        "prompt_tokens": 159,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 358,
+        "completion_tokens": 66,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test",
+            "test",
+            "test"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 159,
+          "completion_tokens": 27,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "fix",
+              "test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "c04",
+      "raw": {
+        "delivered": "hint",
+        "prompt_tokens": 140,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix"
+          ]
+        }
+      },
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 320,
+        "completion_tokens": 54,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix"
+          ]
+        },
+        "error": "constraint-mismatch",
+        "initial": {
+          "prompt_tokens": 140,
+          "completion_tokens": 27,
+          "actual": {
+            "steps": [
+              "reproduce",
+              "test",
+              "fix"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

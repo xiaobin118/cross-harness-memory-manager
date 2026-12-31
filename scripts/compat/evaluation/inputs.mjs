@@ -30,3 +30,10 @@ export async function contrasts() {
     return [original,{...original,id:original.id+'-'+id,record,expected}];
   });
 }
+
+export async function currentCases() {
+  const raw = (await readFile(new URL('../current-cases.json',import.meta.url),'utf8')).replaceAll('\r\n','\n');
+  assert.equal(createHash('sha256').update(raw).digest('hex'),
+    '323bb74216ba6537621f783f56fe997f522175f1f5d91fa4f98520e8cf1eb27d');
+  return [...(await cases()).filter(t => t.mode !== 'copy'),...JSON.parse(raw)];
+}

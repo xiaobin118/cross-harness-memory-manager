@@ -1,0 +1,147 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "server_sha256": "cf2ff071a85389487b5fb0963cf40074fe8bd8e09d7466b8e02125df7ceb2e91",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "rows": [
+    {
+      "id": "s05",
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 173,
+        "completion_tokens": 35,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s06",
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 163,
+        "completion_tokens": 35,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "test",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s07",
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 184,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s08",
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 183,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "c01",
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 165,
+        "completion_tokens": 35,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "test",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "c02",
+      "ordered": {
+        "delivered": "override",
+        "prompt_tokens": 146,
+        "completion_tokens": 31,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "c03",
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 190,
+        "completion_tokens": 35,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test",
+            "test",
+            "test"
+          ]
+        }
+      }
+    },
+    {
+      "id": "c04",
+      "ordered": {
+        "delivered": "hint",
+        "prompt_tokens": 166,
+        "completion_tokens": 27,
+        "actual": {
+          "steps": [
+            "reproduce",
+            "fix",
+            "test"
+          ]
+        }
+      }
+    }
+  ],
+  "summary": {
+    "passed": 8,
+    "grounded": 8,
+    "reads": 0,
+    "unnecessary": 0,
+    "unexpected_hints": 0,
+    "errors": 0,
+    "tokens": 1626
+  }
+}

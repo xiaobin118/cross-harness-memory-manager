@@ -36,25 +36,27 @@ export function summarize(tasks,rows) {
 }
 
 export function score(cases,results) {
+  return Object.fromEntries(['raw','ordered'].map(arm => [arm,scoreArm(cases,results,arm)]));
+}
+
+export function scoreArm(cases,results,arm) {
   assert.equal(results.length,cases.length);
-  return Object.fromEntries(['raw','ordered'].map(arm => {
-    const summary = {passed:0,grounded:0,reads:0,unnecessary:0,unexpected_hints:0,errors:0,tokens:0};
-    for (const [i,{id,mode,expected}] of cases.entries()) {
-      assert.equal(results[i].id,id);
-      const row = results[i][arm];
-      const {passed} = evaluate(row.actual,expected);
-      const supported = row.delivered === mode && (mode !== 'copy' || arm === 'raw'
-        || evaluate({steps:row.evidence},expected).passed);
-      summary.errors += Number(!!row.error);
-      summary.passed += Number(!row.error && passed);
-      summary.grounded += Number(!row.error && passed && supported);
-      summary.unexpected_hints += Number(mode === 'override' && row.delivered !== 'override');
-      summary.reads += Number(row.delivered === 'copy');
-      summary.unnecessary += Number(row.delivered === 'copy' && mode !== 'copy');
-      summary.tokens += row.prompt_tokens+row.completion_tokens;
-    }
-    return [arm,summary];
-  }));
+  const summary = {passed:0,grounded:0,reads:0,unnecessary:0,unexpected_hints:0,errors:0,tokens:0};
+  for (const [i,{id,mode,expected}] of cases.entries()) {
+    assert.equal(results[i].id,id);
+    const row = results[i][arm];
+    const {passed} = evaluate(row.actual,expected);
+    const supported = row.delivered === mode && (mode !== 'copy' || arm === 'raw'
+      || evaluate({steps:row.evidence},expected).passed);
+    summary.errors += Number(!!row.error);
+    summary.passed += Number(!row.error && passed);
+    summary.grounded += Number(!row.error && passed && supported);
+    summary.unexpected_hints += Number(mode === 'override' && row.delivered !== 'override');
+    summary.reads += Number(row.delivered === 'copy');
+    summary.unnecessary += Number(row.delivered === 'copy' && mode !== 'copy');
+    summary.tokens += row.prompt_tokens+row.completion_tokens;
+  }
+  return summary;
 }
 
 export function bothCorrect(groups,rows) {
