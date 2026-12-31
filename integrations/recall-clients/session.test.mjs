@@ -120,3 +120,13 @@ test('leaving the bound workspace invalidates the turn even after switching back
   assert.equal(session.call({ticket}).success,false);
   assert.equal(calls.length,1);
 });
+
+test('deferred registration names a separate namespace without widening the tool', () => {
+  const {session} = mock();
+  assert.equal(session.tool.namespace,undefined);
+  assert.equal(session.tool.deferLoading,undefined);
+  assert.equal(session.deferredTool.type,'namespace');
+  assert.equal(session.deferredTool.name,'chm');
+  assert.deepEqual(session.deferredTool.tools,[{type:'function',...session.tool,deferLoading:true}]);
+  assert.equal(session.call({ticket,namespace:'chm'}).success,false);
+});

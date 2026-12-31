@@ -8,7 +8,13 @@ import {config,defaultCli} from './codex.mjs';
 import {run} from './common.mjs';
 
 export async function withThread({env,project,url,tool,onCall},callback) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url) || tool?.name !== 'chm_read'
+  const deferred = tool?.type === 'namespace' && tool.name === 'chm'
+    && Array.isArray(tool.tools) && tool.tools.length === 1;
+  const fn = deferred ? tool.tools[0] : tool;
+  const allowed = fn?.name === 'chm_read' && !('namespace' in fn)
+    && (deferred ? fn.type === 'function' && fn.deferLoading === true
+      : !('deferLoading' in fn) && !('type' in fn));
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url) || (tool !== null && !allowed)
       || !env?.HOME || !isAbsolute(env.HOME) || !isAbsolute(project)
       || env.USERPROFILE !== env.HOME || env.USERPROFILE === process.env.USERPROFILE
       || env.GIT_CONFIG_NOSYSTEM !== '1' || env.HTTPS_PROXY !== 'http://127.0.0.1:1'
@@ -17,6 +23,7 @@ export async function withThread({env,project,url,tool,onCall},callback) {
       || env.CODEX_HOME === process.env.CODEX_HOME || env.HOME === process.env.HOME) {
     throw Error('invalid probe');
   }
+  const dynamicTools = tool ? [deferred ? tool : {type:'function',...tool}] : [];
   const cli = defaultCli();
   const [exe,...prefix] = cli.endsWith('.js') ? [process.execPath,cli] : [cli];
   const opts = {env,cwd:project,windowsHide:true};
@@ -61,9 +68,11 @@ export async function withThread({env,project,url,tool,onCall},callback) {
       pending.resolve(result);
       pending = undefined;
     } else if (id != null) {
-      if (method !== 'item/tool/call' || !validId(active?.id) || active.completed || active.compact
+      if (!tool || method !== 'item/tool/call' || !validId(active?.id) || active.completed || active.compact
           || params.threadId !== threadId || params.turnId !== active.id
-          || params.tool !== 'chm_read' || params.namespace != null) return fail('unexpected call');
+          || params.tool !== 'chm_read' || (deferred ? params.namespace !== 'chm' : params.namespace != null)) {
+        return fail('unexpected call');
+      }
       const turn = active;
       const output = await onCall(params);
       if (active !== turn || turn.completed) return fail('late tool result');
@@ -102,7 +111,7 @@ export async function withThread({env,project,url,tool,onCall},callback) {
       capabilities:{experimentalApi:true}});
     send({method:'initialized'});
     const {thread} = await request('thread/start',{cwd:project,ephemeral:true,
-      dynamicTools:[{...tool,type:'function'}],sandbox:'read-only',approvalPolicy:'never'});
+      dynamicTools,sandbox:'read-only',approvalPolicy:'never'});
     if (!validId(thread?.id)) throw Error('missing thread');
     threadId = thread.id;
     const turn = (prompt,context) => perform(false,(context ? [prompt,context] : [prompt])

@@ -73,5 +73,11 @@ export function createCodexSession(chm,state,{exec} = {}) {
     }
   }
 
-  return {tool,prepare,call,reset};
+  // Register exactly one variant per thread. Deferred discovery requires
+  // native tool search and a host that checks the namespace on dispatch.
+  const deferredTool = {
+    type:'namespace',name:'chm',description:'Read approved CHM hints by ticket.',
+    tools:[{type:'function',...tool,deferLoading:true}],
+  };
+  return {tool,deferredTool,prepare,call,reset};
 }

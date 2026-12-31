@@ -1,0 +1,251 @@
+{
+  "platform": "win32",
+  "node": "v24.15.0",
+  "codex": "0.153.4",
+  "provider": "scripted loopback",
+  "synthetic": true,
+  "model_task_success": null,
+  "units": "UTF-8 bytes. Raw request body and compact JSON fields. Search history includes separators.",
+  "equal_dialogue_except": [
+    "message IDs",
+    "isolated lab prefix",
+    "search records",
+    "namespace"
+  ],
+  "idle": {
+    "rows": {
+      "control": [
+        {
+          "step": "teach",
+          "raw": 26547,
+          "input": 6731,
+          "tools": 3574,
+          "chm_read": 0,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "repair",
+          "raw": 26813,
+          "input": 6997,
+          "tools": 3574,
+          "chm_read": 0,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "compact",
+          "raw": 23928,
+          "input": 7631,
+          "tools": 2,
+          "chm_read": 0,
+          "tool_search": 0,
+          "search_history": 0
+        },
+        {
+          "step": "after_compaction",
+          "raw": 27395,
+          "input": 7579,
+          "tools": 3574,
+          "chm_read": 0,
+          "tool_search": 804,
+          "search_history": 0
+        }
+      ],
+      "direct": [
+        {
+          "step": "teach",
+          "raw": 26880,
+          "input": 6731,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "repair",
+          "raw": 27146,
+          "input": 6997,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "compact",
+          "raw": 23928,
+          "input": 7631,
+          "tools": 2,
+          "chm_read": 0,
+          "tool_search": 0,
+          "search_history": 0
+        },
+        {
+          "step": "after_compaction",
+          "raw": 27728,
+          "input": 7579,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        }
+      ],
+      "deferred": [
+        {
+          "step": "teach",
+          "raw": 26609,
+          "input": 6731,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 0
+        },
+        {
+          "step": "repair",
+          "raw": 26875,
+          "input": 6997,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 0
+        },
+        {
+          "step": "compact",
+          "raw": 23928,
+          "input": 7631,
+          "tools": 2,
+          "chm_read": 0,
+          "tool_search": 0,
+          "search_history": 0
+        },
+        {
+          "step": "after_compaction",
+          "raw": 27457,
+          "input": 7579,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 0
+        }
+      ]
+    },
+    "totals": {
+      "control": 104683,
+      "direct": 105682,
+      "deferred": 104869
+    },
+    "deferred_minus_direct": -813
+  },
+  "scripted_read": {
+    "rows": {
+      "direct": [
+        {
+          "step": "teach",
+          "raw": 27712,
+          "input": 7563,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "expanded",
+          "raw": 28378,
+          "input": 8229,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "repair",
+          "raw": 28644,
+          "input": 8495,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        },
+        {
+          "step": "compact",
+          "raw": 25426,
+          "input": 9129,
+          "tools": 2,
+          "chm_read": 0,
+          "tool_search": 0,
+          "search_history": 0
+        },
+        {
+          "step": "after_compaction",
+          "raw": 28528,
+          "input": 8379,
+          "tools": 3907,
+          "chm_read": 332,
+          "tool_search": 804,
+          "search_history": 0
+        }
+      ],
+      "deferred": [
+        {
+          "step": "teach",
+          "raw": 27441,
+          "input": 7563,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 0
+        },
+        {
+          "step": "found",
+          "raw": 28194,
+          "input": 8316,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 753
+        },
+        {
+          "step": "expanded",
+          "raw": 28878,
+          "input": 9000,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 753
+        },
+        {
+          "step": "repair",
+          "raw": 29144,
+          "input": 9266,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 753
+        },
+        {
+          "step": "compact",
+          "raw": 26197,
+          "input": 9900,
+          "tools": 2,
+          "chm_read": 0,
+          "tool_search": 0,
+          "search_history": 753
+        },
+        {
+          "step": "after_compaction",
+          "raw": 28257,
+          "input": 8379,
+          "tools": 3636,
+          "chm_read": 0,
+          "tool_search": 866,
+          "search_history": 0
+        }
+      ]
+    },
+    "totals": {
+      "direct": 138688,
+      "deferred": 168111
+    },
+    "deferred_minus_direct": 29423
+  }
+}

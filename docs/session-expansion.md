@@ -48,3 +48,17 @@ node scripts/compat/revocation.mjs target/debug/chm
 node scripts/compat/review-clock.mjs target/debug/chm
 node scripts/compat/session-codex.mjs target/debug/chm
 ~~~
+
+## M20 · 原生工具声明和查找成本
+
+在支持动态工具的可信 Codex app-server 客户端中，每个线程二选一。常用时可把 `{type:'function',...session.tool}` 放入 dynamicTools。低频试验可改放 `session.deferredTool`，这是一个完整的原生 namespace，内含唯一的延迟加载函数。要求宿主已有 tool_search，并严格检查回调的 namespace 为 chm、函数为 chm_read。直接注册时要求命名空间为空。两种路径都只给 session.call 传入原始 arguments，继续核验活动轮与线程。未开启分层的宿主无需注册任一项。
+
+运行 `node scripts/compat/thread-cost.mjs target/debug/chm.exe` 复验。[Windows 数据](thread-cost-windows.json)来自五个独立的 Codex 0.153.4 线程，每个线程包括教学、工程修复、主动压缩、算术三轮用户任务和一次压缩。无读取对照不注入提示，读取组仅在教学轮注入同一组提示，并实际从临时 CHM 库展开同一条数学练习。回环服务指定查找和调用时机。比较时忽略临时路径、消息 ID、查找记录和命名空间差异，计量时保留完整请求体。
+
+| 条件 | 不注册 | 直接注册 | 延迟注册 |
+| --- | ---: | ---: | ---: |
+| 未调用，4 个请求合计字节 | 104683 | 105682 | 104869 |
+| 首轮展开一次，合计字节 | 不适用 | 138688 | 168111 |
+| 展开组请求数 | 不适用 | 5 | 6 |
+
+由于当前宿主已有查找工具，声明每个普通请求增加 333 或 62 字节，压缩请求无声明开销。三轮未读取时延迟注册节省 813 字节。展开时它多发一个 28194 字节的请求，且查找记录在压缩前持续占用历史，每份 753 字节。全程比直接注册多 29423 字节。这里统计发给回环服务的请求体，未计响应、传输头或缓存折扣。不可将这个差额与另一个模型的 token 数相加。模型能否发现延迟工具仍需独立验证。
