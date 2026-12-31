@@ -16,6 +16,24 @@ npm run dev
 
 制作本机安装包时，Windows 用 `npm run build -- --bundles nsis`，Linux 用 `npm run build -- --bundles deb`。仅构建应用可用 `npm run build -- --no-bundle`。请将应用与同目录下的 `chm-sidecar` 一起分发。
 
+### Windows 安装与便携版
+
+在有 WebView2 的 Windows x64 机器上，可以运行本地构建的 `CHM_0.1.0_x64-setup.exe`，也可把便携 ZIP 解压到可信的独立目录，保留 `chm-desktop.exe` 和 `chm-sidecar.exe` 两个文件，再打开前者。应用不会自动启用宿主钩子。需要自动召回时，按[接入指南](../docs/shared-recall.md)将 CLI 路径设为该目录中固定位置的 `chm-sidecar.exe`。移动目录后应重新生成钩子配置。
+
+当前测试构建没有代码签名。使用前核对来源和交付清单。可在下载目录运行 `Get-FileHash -Algorithm SHA256 .\CHM_0.1.0_x64-*`，逐项对照 `CHM_0.1.0_SHA256SUMS.txt`。摘要用于检查文件是否一致，无法独立证明发布者身份。
+
+从 `desktop` 目录复验自己构建的安装包，需要 Python 3.10+ 和支持 NSIS 的 7-Zip。若使用自定义 Cargo 输出目录，请按实际位置修改路径。以下命令会创建一个新 ZIP，已有同名 ZIP 时会停止。
+
+```powershell
+npm run build -- --bundles nsis
+$release = 'src-tauri/target/release'
+python scripts/verify_windows.py "$release/bundle/nsis/CHM_0.1.0_x64-setup.exe" `
+  --release $release --cli ../target/release/chm.exe `
+  --seven-zip 'C:/Program Files/7-Zip/7z.exe' --portable CHM_0.1.0_x64-portable.zip
+```
+
+校验脚本通过 7-Zip 读取安装包，不启动安装器。它核对内嵌的主程序和配套 CLI，要求 CLI 和同次编译的 `chm.exe` 逐字节一致。Tauri 2.13 在 NSIS 副本中将唯一的 `__TAURI_BUNDLE_TYPE_VAR_UNK` 换成 `__TAURI_BUNDLE_TYPE_VAR_NSS`，校验只接受这一个标记变化。便携版保留原始标记。打包后脚本会重新打开 ZIP 并核对两个程序。
+
 ## 操作与边界
 
 1. 选择传给 CLI `--state-dir` 的目录。在左侧切换项目，查看“根目录”中的上次成功采集时间和待投递记录。扫描只采集当前项目，磁盘上的新改动需要再次扫描。
@@ -24,7 +42,7 @@ npm run dev
 4. 如果目标和预览基线发生分歧，查看“冲突审阅”。界面展示 CLI 允许的来源 ID 和版本，使用最新审阅令牌选择保留中央版本或采纳一个来源。一次裁决处理该记忆的所有开放分支，回写仍需预览。自定义正文裁决、根目录登记与管道密钥操作请用 [CLI](../docs/cli-reference.md)。
 5. 文件发布以确认收据为准。会话加载与工具读取分别显示本地记录的报告状态，未报告时显示未知。会话数与已认证会话数分列。
 
-Rust 侧保存系统选取器返回的目录，校验请求目录和命令类型，使用固定路径启动本机子进程并检查 JSON `schema_version`。只有刚成功预览的投影计划可以交给 `apply --require-exportable`，执行前由 CLI 再次检查导出权限。取消会清除当前窗口的执行授权。目标缺失时仍能申请回写预览，由 CLI 判断是否允许，不会绕过上下文限制。
+Rust 侧保存系统选取器返回的目录，校验请求目录和命令类型，使用固定路径启动本机子进程并检查 JSON `schema_version`。只有刚成功预览的投影计划可以交给 `apply --require-exportable`，执行前由 CLI 再次检查导出权限。取消会清除当前窗口的执行授权。首次绑定时为空的目标和已确认撤销创建的目标，不影响正常召回或改选另一个目标。若原始文件丢失或已发布文件被外部删除，重新扫描后会阻止正文预览和回写，请先核查文件及采集状态。
 
 前端没有通用的 shell、文件系统或数据库接口。搜索词作为单独的参数传给 CLI，可能出现在本机进程列表中。界面不会另存正文、最近目录或搜索历史。
 
@@ -56,4 +74,4 @@ npm test
 
 另用嵌入生产前端的 Tauri 调试程序及同目录下的 CLI 打开系统文件夹对话框。选取临时状态目录，搜索 `orchard`。项目 `Orchard` 的 CLI 结果与窗口详情均显示 `f7cb4ad995e07c0ecb7c53ed89113655`、v1，预览新增的完整一行为 `orchard native window fixture`。这些 ID 仅用于本次比对，重新创建目录后会变化。
 
-确认回写后，Claude 端点显示文件发布已确认，会话加载与工具读取均为未知。选中同一操作生成反向计划，核对删除行并确认撤销后，磁盘上不再存在这份临时 `shared.md`。本次未测试 Linux 原生窗口或安装包。
+确认回写后，Claude 端点显示文件发布已确认，会话加载与工具读取均为未知。选中同一操作生成反向计划，核对删除行并确认撤销后，磁盘上不再存在这份临时 `shared.md`。上述操作使用调试构建。发布版的验证范围见[集成评审](../docs/desktop-recall-review.md)。

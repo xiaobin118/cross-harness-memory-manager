@@ -2,7 +2,7 @@
 
 `chm` 把 DeepSeek Harness（DSH）、Claude Code 和 Codex 的记忆汇集到本机。比如你在 DSH 中记下发布步骤，扫描后，Claude Code 和 Codex 就能在同一项目的新任务中自动读到对应版本。你也可以在桌面窗口中按项目检索、核对来源、预览回写和撤销。
 
-**选一个入口**　[桌面应用与截图](desktop/README.md) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
+**选一个入口**　[桌面应用与截图](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
 
 [快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
 
