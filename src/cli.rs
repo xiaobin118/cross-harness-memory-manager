@@ -1,19 +1,26 @@
+mod agent;
+mod evidence;
+mod recall;
+mod root;
+
 use crate::context_output::{self, Format};
 use crate::pipe_key::open_vault;
+use agent::AgentCommand;
 use chm::collector::Collector;
 use chm::discovery::Locations;
-use chm::model::{Harness, RegisteredRoot};
+use chm::model::RegisteredRoot;
 use chm::registry::{self, SCHEMA_VERSION};
 use chm::review::Choice;
-use chm::store::{
-    LoadEvidence, MemorySummary, SessionReport, SignedOutcome, Store, read_agent_cursor,
-};
+use chm::store::{LoadEvidence, MemorySummary, Store};
 use chm::watch::Watcher;
 use chm::{Error, Result};
 use clap::{Parser, Subcommand, ValueEnum};
+use evidence::Evidence;
+use recall::Recall;
+use root::Root;
 use serde_json::json;
 use std::{
-    io::{BufRead, Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -55,31 +62,7 @@ enum Memory {
     #[cfg(windows)]
     InitSystemKey,
     /// Recall approved project memories for a task. Read-only, always JSON.
-    Recall {
-        /// Working directory resolved against the trusted state/recall.json.
-        #[arg(long, default_value = ".")]
-        cwd: PathBuf,
-        #[arg(
-            long,
-            required_unless_present_any = ["query_stdin","expand_codex"],
-            conflicts_with = "query_stdin",
-            allow_hyphen_values = true
-        )]
-        query: Option<String>,
-        /// Read up to 16 KiB of UTF-8 task text without exposing it in argv.
-        #[arg(long, conflicts_with = "key_stdin")]
-        query_stdin: bool,
-        /// Opt into task-specific, versioned hints for the Codex experiment.
-        #[arg(long)]
-        layered_codex: bool,
-        /// Recheck one Codex ticket against the current trusted workspace.
-        #[arg(long, conflicts_with_all = ["query", "query_stdin", "layered_codex"])]
-        expand_codex: Option<String>,
-        #[arg(long, default_value_t = 5)]
-        max_items: usize,
-        #[arg(long, default_value_t = 16384)]
-        max_bytes: usize,
-    },
+    Recall(Recall),
     /// Find local memory directories without importing bodies or changing state.
     Discover {
         #[command(flatten)]
@@ -194,137 +177,6 @@ enum Memory {
 }
 
 #[derive(Subcommand)]
-enum AgentCommand {
-    /// Review this project's layered recall cards in an existing library.
-    Cards {
-        #[arg(long, conflicts_with = "key_stdin")]
-        project: String,
-        /// Include the approved hint for one selected revision.
-        #[arg(long, value_name = "ID@VERSION", conflicts_with_all = ["edit_stdin", "apply", "key_stdin"])]
-        show: Option<String>,
-        /// Preview one JSON edit from stdin (1 to 4096 bytes).
-        #[arg(long)]
-        edit_stdin: bool,
-        /// Commit the same edit with the token from its preview.
-        #[arg(long, requires = "edit_stdin", value_name = "TOKEN")]
-        apply: Option<String>,
-    },
-    /// Edit just this project's recall policy, gated by the last curate result.
-    Policy {
-        #[arg(long)]
-        project: String,
-        #[arg(long)]
-        expected: String,
-        /// off, rank, 1..30 days, pin:ID@VERSION or unpin:ID@VERSION.
-        #[arg(long)]
-        edit: String,
-    },
-    /// Run the embedded local reviewer for explicit, versioned selections.
-    Analyze {
-        #[arg(long)]
-        project: String,
-        #[arg(long, required = true, value_name = "ID@VERSION")]
-        item: Vec<String>,
-        #[arg(long)]
-        semantic: bool,
-    },
-    /// Inspect usage, importance and automatic recall eligibility without exporting text.
-    Curate {
-        #[arg(long)]
-        project: String,
-    },
-    /// Enroll approved candidates, scan this project and suggest next steps.
-    /// Never export bodies, resolve conflicts or publish changes.
-    Manage {
-        #[arg(long)]
-        project: String,
-        /// Repeat for each approved discovery ID. Omit to refresh registered roots only.
-        #[arg(long, value_name = "CANDIDATE_ID")]
-        accept: Vec<String>,
-        #[command(flatten)]
-        locations: Locations,
-    },
-    /// Inspect a grant and its last digest without creating or upgrading a store.
-    Cursor {
-        #[arg(long)]
-        project: String,
-        #[arg(long)]
-        agent: String,
-    },
-    /// Authorize a raw Ed25519 public key (64 lowercase hex digits).
-    Grant {
-        #[arg(long)]
-        project: String,
-        #[arg(long)]
-        root: String,
-        #[arg(long)]
-        public_key: String,
-    },
-    List {
-        #[arg(long)]
-        project: String,
-    },
-    /// Retire a grant and remove its observations from current status.
-    Revoke {
-        #[arg(long)]
-        project: String,
-        #[arg(long)]
-        agent: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum Evidence {
-    /// End delivery of one superseded signed report, without recording usage.
-    Terminate {
-        #[arg(long, conflicts_with = "key_stdin")]
-        project: String,
-        /// The manager-approved SHA-256 digest of the signed payload.
-        #[arg(long)]
-        expected_digest: String,
-    },
-    /// Verify one signed envelope from stdin.
-    Submit {
-        #[arg(long, conflicts_with = "key_stdin")]
-        project: String,
-    },
-    /// Process signed NDJSON from stdin until EOF, flushing one result per line.
-    Serve {
-        #[arg(long, conflicts_with = "key_stdin")]
-        project: String,
-    },
-    /// Read one session report from stdin and persist validated observations.
-    Record {
-        #[arg(long, conflicts_with = "key_stdin")]
-        project: String,
-    },
-    /// Show project slot counts and the next expiry without listing observations.
-    Capacity {
-        #[arg(long)]
-        project: String,
-    },
-    /// List unexpired observations, including stale revisions.
-    List {
-        #[arg(long)]
-        project: String,
-        #[arg(long, value_name = "SESSION_REF")]
-        session: Option<String>,
-    },
-    /// Remove this project's observations for one session reference.
-    Forget {
-        #[arg(long)]
-        project: String,
-        #[arg(long, value_name = "SESSION_REF")]
-        session: String,
-    },
-    /// Delete this project's expired observations.
-    PurgeExpired {
-        #[arg(long)]
-        project: String,
-    },
-}
-
-#[derive(Subcommand)]
 enum Projection {
     /// Explicitly associate a memory with a manager-owned target.
     Bind {
@@ -385,24 +237,6 @@ impl Take {
     }
 }
 
-#[derive(Subcommand)]
-enum Root {
-    /// Inspect last successful capture and delivery health without reading files.
-    Status {
-        #[arg(long)]
-        project: String,
-    },
-    Add {
-        #[arg(long)]
-        harness: Harness,
-        #[arg(long)]
-        project: String,
-        #[arg(long)]
-        path: PathBuf,
-    },
-    List,
-}
-
 fn binding_pin(value: &str) -> std::result::Result<(String, u64), &'static str> {
     let (source, position) = value
         .rsplit_once('@')
@@ -414,58 +248,6 @@ fn binding_pin(value: &str) -> std::result::Result<(String, u64), &'static str> 
         source.to_owned(),
         position.parse().map_err(|_| "expected binding position")?,
     ))
-}
-
-fn signed_reply(outcome: SignedOutcome) -> serde_json::Value {
-    let mut reply = json!(outcome);
-    reply["schema_version"] = json!(SCHEMA_VERSION);
-    reply
-}
-
-fn serve<K>(store: &Store<'_, K>, project: &str) -> Result<()> {
-    use chm::store::SIGNED_LIMIT;
-    if project.trim().is_empty() {
-        return Err(Error::InvalidInput);
-    }
-    let mut input = std::io::stdin().lock();
-    let mut output = std::io::stdout().lock();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        // Keep memory bounded even for an unterminated record. Wait for input
-        // outside of all database transactions and registry/collector locks.
-        let n = input
-            .by_ref()
-            .take(SIGNED_LIMIT as u64 + 2)
-            .read_until(b'\n', &mut line)?;
-        if n == 0 {
-            return Ok(());
-        }
-        if line.last() == Some(&b'\n') {
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
-            }
-        } else if n > SIGNED_LIMIT {
-            input.skip_until(b'\n')?;
-        }
-        let reply = match store.submit_evidence(project, &line) {
-            Ok(outcome) => signed_reply(outcome),
-            Err(error) => json!({"schema_version":SCHEMA_VERSION,"error":error.code()}),
-        };
-        writeln!(output, "{reply}")?;
-        output.flush()?;
-    }
-}
-
-fn print_root(root: &RegisteredRoot) {
-    println!(
-        "{}\t{}\t{}\t{}",
-        root.id(),
-        root.harness().to_possible_value().unwrap().get_name(),
-        root.project(),
-        root.path().display()
-    );
 }
 
 fn print_memory(memory: &MemorySummary) {
@@ -522,7 +304,7 @@ impl Cli {
 
     pub fn json_errors(&self) -> bool {
         self.json
-            || matches!(self.command, Command::Memory(Memory::Recall { .. }))
+            || matches!(self.command, Command::Memory(Memory::Recall(_)))
             || matches!(
                 self.command,
                 Command::Memory(Memory::Context {
@@ -575,42 +357,8 @@ impl Cli {
         if let Memory::Root(root) = command {
             return self.root(root);
         }
-        if let Memory::Recall {
-            layered_codex,
-            expand_codex,
-            cwd,
-            query,
-            max_items,
-            max_bytes,
-            ..
-        } = command
-        {
-            if self.key_stdin {
-                return Err(Error::InvalidInput);
-            }
-            use chm::store::RecallRequest;
-            let text = match query {
-                None if expand_codex.is_some() => String::new(),
-                Some(text) => text.clone(),
-                None => {
-                    let mut text = String::new();
-                    std::io::stdin()
-                        .lock()
-                        .take(16385)
-                        .read_to_string(&mut text)
-                        .map_err(|_| Error::InvalidInput)?;
-                    text
-                }
-            };
-            let request = match expand_codex {
-                Some(ticket) => RecallRequest::ExpandCodex(ticket),
-                None if *layered_codex => RecallRequest::LayeredCodex(&text),
-                None => RecallRequest::Full(&text),
-            };
-            let bytes =
-                chm::store::recall_request(&self.state_dir, cwd, request, *max_items, *max_bytes)?;
-            std::io::stdout().lock().write_all(&bytes)?;
-            return Ok(());
+        if let Memory::Recall(args) = command {
+            return self.recall(args);
         }
         #[cfg(windows)]
         if let Memory::WslList = command {
@@ -666,152 +414,21 @@ impl Cli {
             );
         }
         // Metadata commands never provision a key or unlock sealed snapshots.
+        if let Memory::Agent(subcommand) = command {
+            return self.agent(subcommand, &state);
+        }
         if matches!(
             command,
             Memory::Audit
-                | Memory::Agent(_)
                 | Memory::Evidence(_)
                 | Memory::Diagnose { .. }
                 | Memory::LoadStatus { .. }
                 | Memory::Context { .. }
         ) {
-            if let Memory::Agent(AgentCommand::Cursor { project, agent }) = command {
-                return self.print_result(
-                    "cursor",
-                    read_agent_cursor(&state.join("memory.sqlite3"), project, agent)?,
-                );
-            }
             let vault = chm::vault::Vault::unconfigured(state.join("vault"), chm::keys::SystemKeys);
-            if let Memory::Agent(AgentCommand::Cards {
-                project,
-                show,
-                edit_stdin,
-                apply,
-            }) = command
-            {
-                if project.trim().is_empty() {
-                    return Err(Error::InvalidInput);
-                }
-                // Finish reading before opening SQLite or taking any review locks.
-                let edit = if *edit_stdin {
-                    let mut bytes = Vec::new();
-                    std::io::stdin()
-                        .lock()
-                        .take(4097)
-                        .read_to_end(&mut bytes)
-                        .map_err(|_| Error::InvalidInput)?;
-                    if bytes.len() > 4096 || bytes.iter().all(u8::is_ascii_whitespace) {
-                        return Err(Error::InvalidInput);
-                    }
-                    Some(bytes)
-                } else {
-                    None
-                };
-                // Keep the original path for component checks. Canonicalization
-                // alone would silently accept a linked parent.
-                let store = Store::open_for_cards(&self.state_dir.join("memory.sqlite3"), &vault)?;
-                if dunce::canonicalize(&self.state_dir)? != state {
-                    return Err(Error::Unstable);
-                }
-                if let Some(selection) = show {
-                    return self.print_result("cards", store.show_card(project, selection)?);
-                }
-                return self.print_result(
-                    "cards",
-                    store.review_cards(project, edit.as_deref(), apply.as_deref())?,
-                );
-            }
             let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
             return match command {
-                Memory::Agent(subcommand) => match subcommand {
-                    AgentCommand::Policy {
-                        project,
-                        expected,
-                        edit,
-                    } => {
-                        store.edit_policy(project, expected, edit)?;
-                        self.print_result("saved", true)
-                    }
-                    AgentCommand::Analyze {
-                        project,
-                        item,
-                        semantic,
-                    } => self.print_result(
-                        "analysis",
-                        crate::analysis::run(&state, project, item, *semantic)?,
-                    ),
-                    AgentCommand::Curate { project } => {
-                        let mut report = json!(store.curate(project)?);
-                        report["engines"] = crate::analysis::engines();
-                        self.print_result("curation", report)
-                    }
-                    AgentCommand::Manage { .. } => unreachable!("handled before opening the store"),
-                    AgentCommand::Cursor { .. } | AgentCommand::Cards { .. } => {
-                        unreachable!("handled before opening the general store")
-                    }
-                    AgentCommand::Grant {
-                        project,
-                        root,
-                        public_key,
-                    } => self.print_result("agent", store.grant_agent(project, root, public_key)?),
-                    AgentCommand::List { project } => {
-                        self.print_result("items", store.agents(project)?)
-                    }
-                    AgentCommand::Revoke { project, agent } => {
-                        self.print_result("agent", store.revoke_agent(project, agent)?)
-                    }
-                },
-                Memory::Evidence(subcommand) => match subcommand {
-                    Evidence::Submit { project } | Evidence::Terminate { project, .. } => {
-                        let mut bytes = Vec::new();
-                        std::io::stdin()
-                            .lock()
-                            .take(chm::store::SIGNED_LIMIT as u64 + 1)
-                            .read_to_end(&mut bytes)?;
-                        let outcome = if let Evidence::Terminate {
-                            expected_digest, ..
-                        } = subcommand
-                        {
-                            store.terminate_evidence(project, &bytes, expected_digest)?
-                        } else {
-                            store.submit_evidence(project, &bytes)?
-                        };
-                        let mut out = std::io::stdout().lock();
-                        if self.json {
-                            writeln!(out, "{}", signed_reply(outcome))?;
-                        } else {
-                            match outcome {
-                                SignedOutcome::Receipt(receipt) => {
-                                    writeln!(out, "{}", serde_json::to_string_pretty(&receipt)?)?
-                                }
-                                terminated => {
-                                    writeln!(out, "{}", serde_json::to_string_pretty(&terminated)?)?
-                                }
-                            }
-                        }
-                        out.flush()?;
-                        Ok(())
-                    }
-                    Evidence::Serve { project } => serve(&store, project),
-                    Evidence::Record { project } => {
-                        let report = SessionReport::read(std::io::stdin().lock())?;
-                        self.print_result("receipt", store.record_evidence(project, report)?)
-                    }
-                    Evidence::Capacity { project } => {
-                        self.print_result("capacity", store.evidence_capacity(project)?)
-                    }
-                    Evidence::List { project, session } => {
-                        self.print_result("items", store.evidence(project, session.as_deref())?)
-                    }
-                    Evidence::Forget { project, session } => self.print_result(
-                        "receipt",
-                        json!({"deleted":store.forget_evidence(project,session)?}),
-                    ),
-                    Evidence::PurgeExpired { project } => self.print_result(
-                        "receipt",
-                        json!({"deleted":store.purge_expired_evidence(project)?}),
-                    ),
-                },
+                Memory::Evidence(subcommand) => self.evidence(subcommand, &store),
                 Memory::Diagnose { project } => {
                     self.print_result("items", store.diagnose(project)?)
                 }
@@ -904,7 +521,7 @@ impl Cli {
             Memory::WslList | Memory::InitSystemKey => {
                 unreachable!("handled before opening the store")
             }
-            Memory::Recall { .. }
+            Memory::Recall(_)
             | Memory::Discover { .. }
             | Memory::Root(_)
             | Memory::Scan { .. }
@@ -1070,87 +687,6 @@ impl Cli {
             writeln!(out, "{}", serde_json::to_string_pretty(&view)?)?;
         }
         out.flush()?;
-        Ok(())
-    }
-
-    fn manage(&self, project: &str, accept: &[String], locations: &Locations) -> Result<()> {
-        locations.enroll(&self.state_dir, project, accept, self.key_stdin)?;
-        let state = dunce::canonicalize(&self.state_dir)?;
-        let vault = open_vault(&state, self.key_stdin)?;
-        let scan = Collector::open(&state, &vault)?.scan(Some(project))?;
-        let roots = chm::collector::root_status(&state, project)?;
-        let clean = roots.iter().all(|r| r.capture.clean());
-        let store = Store::open(&state.join("memory.sqlite3"), &vault)?;
-        let mut items = Vec::new();
-        for entry in store.diagnose(project)? {
-            let next = if entry.reasons.contains(&"restricted") {
-                "keep-private"
-            } else if entry.reasons.contains(&"open-conflict") {
-                "review-conflict"
-            } else if entry
-                .reasons
-                .iter()
-                .any(|reason| matches!(*reason, "prepared" | "pending-input"))
-            {
-                "review-recovery"
-            } else if !entry.reasons.is_empty() {
-                "review-source"
-            } else if !clean {
-                "rescan"
-            } else if !entry.duplicate_ids.is_empty() {
-                "review-duplicates"
-            } else {
-                "review-context"
-            };
-            let mut item = json!(entry);
-            item["next"] = json!(next);
-            items.push(item);
-        }
-        self.print_result(
-            "management",
-            json!({
-                "roots": roots, "scan": scan, "items": items,
-            }),
-        )
-    }
-
-    fn root(&self, command: &Root) -> Result<()> {
-        match command {
-            Root::Status { project } => {
-                self.print_result(
-                    "items",
-                    chm::collector::root_status(&self.state_dir, project)?,
-                )?;
-            }
-            Root::Add {
-                harness,
-                project,
-                path,
-            } => {
-                let root = registry::add(
-                    &self.state_dir,
-                    RegisteredRoot::new(*harness, project, path)?,
-                )?;
-                if self.json {
-                    println!(
-                        "{}",
-                        json!({"schema_version": SCHEMA_VERSION, "root": root})
-                    );
-                } else {
-                    print_root(&root);
-                }
-            }
-            Root::List => {
-                let registry = registry::list(&self.state_dir)?;
-                if self.json {
-                    println!("{}", serde_json::to_string(&registry)?);
-                } else {
-                    for root in &registry.roots {
-                        print_root(root);
-                    }
-                }
-            }
-        }
         Ok(())
     }
 }
