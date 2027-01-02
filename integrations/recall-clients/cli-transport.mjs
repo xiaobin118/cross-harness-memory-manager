@@ -40,9 +40,10 @@ export function callActivity(chm,state,args,record,exec = spawnSync) {
   } catch { /* optional diagnostics must not interrupt recall */ }
 }
 
-export function runRecall(chm,state,exec = spawnSync,{cwd,input,layered,expand}) {
+export function runRecall(chm,state,exec = spawnSync,{cwd,input,layered,expand,profile}) {
   const env = childEnvironment();
   const mode = expand ? ['--expand-codex',expand] : ['--query-stdin'];
+  if (profile) mode.push('--profile');
   if (layered) mode.push('--layered-codex');
   let result;
   try {

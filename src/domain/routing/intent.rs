@@ -66,3 +66,17 @@ pub(crate) fn task(query: &str) -> Option<(&'static str, bool)> {
         .filter(|_| !ambiguous)
         .map(|topic| (topic, explicit_style))
 }
+
+// User-defined topics must be explicitly named. Never infer an unknown
+// project tag from indexed content or silently fall back to full recall.
+pub(crate) fn profile_task(query: &str) -> Option<(&str, bool)> {
+    if refuses_memory(query) {
+        return None;
+    }
+    let mut tags = query.split_whitespace().filter(|s| s.starts_with('#'));
+    if let Some(tag) = tags.next() {
+        return (tags.next().is_none() && super::topic_valid(tag))
+            .then(|| (tag, lexicon::style(&normalize(query))));
+    }
+    task(query)
+}

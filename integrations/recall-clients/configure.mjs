@@ -14,7 +14,7 @@ export function hookConfig(host, chm, state, ...options) {
   if (!['claude','codex'].includes(host) || !paths.every(localAbsolute)) {
     throw Error('invalid configuration');
   }
-  if (mode !== undefined && (host !== 'codex' || (!task && mode !== '--layered-codex'))) {
+  if (mode !== undefined && mode !== '--profile' && (host !== 'codex' || (!task && mode !== '--layered-codex'))) {
     throw Error('invalid recall mode');
   }
   const command = paths.map(path => {
@@ -39,7 +39,7 @@ if (import.meta.main) {
     if (![5,6,7].includes(process.argv.length)) throw Error('usage');
     console.log(JSON.stringify(hookConfig(...process.argv.slice(2)),null,2));
   } catch {
-    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--layered-codex|--task-codex|--repair-checklist-codex] [--activity]');
+    console.error('Usage: node configure.mjs <claude|codex> <absolute CHM executable> <absolute state directory> [--profile|--layered-codex|--task-codex|--repair-checklist-codex] [--activity]');
     process.exitCode = 1;
   }
 }

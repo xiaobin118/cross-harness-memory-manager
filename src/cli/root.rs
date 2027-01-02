@@ -20,6 +20,9 @@ pub(super) enum Root {
         project: String,
         #[arg(long)]
         path: PathBuf,
+        /// Also read MEMORY.md and visible top-level topic Markdown in this Claude directory.
+        #[arg(long)]
+        claude_native: bool,
     },
     List {
         /// Include confirmed empty project names in JSON for sidebar filtering.
@@ -51,11 +54,13 @@ impl Cli {
                 harness,
                 project,
                 path,
+                claude_native,
             } => {
-                let root = registry::add(
-                    &self.state_dir,
-                    RegisteredRoot::new(*harness, project, path)?,
-                )?;
+                let mut root = RegisteredRoot::new(*harness, project, path)?;
+                if *claude_native {
+                    root = root.with_claude_native()?;
+                }
+                let root = registry::add(&self.state_dir, root)?;
                 if self.json {
                     println!(
                         "{}",

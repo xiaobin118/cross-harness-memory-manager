@@ -7,7 +7,7 @@ use crate::model::{
 };
 use crate::{Error, Result};
 use cap_std::fs::{Dir, Metadata};
-pub use claude::render;
+pub use claude::{claude_memory_type, render};
 pub(crate) use codex::SUMMARIES as CODEX_SUMMARIES;
 use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
@@ -164,10 +164,19 @@ pub(crate) fn normalized(input: &SnapshotInput) -> Result<String> {
         .replace("\r\n", "\n"))
 }
 
-pub(crate) fn resource_role(harness: Harness, path: &Path) -> Option<ResourceRole> {
-    match harness {
+/// Shared classification for discovery, watch and provenance checks.
+/// Paths are relative to the registered directory. No content is read here.
+pub fn classify(root: &RegisteredRoot, path: &Path) -> Option<ResourceRole> {
+    if path
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+        || (root.harness() != Harness::Codex && path.file_name()? != path.as_os_str())
+    {
+        return None;
+    }
+    match root.harness() {
         Harness::Dsh if dsh::is_topic(path) => Some(ResourceRole::DshTopic),
-        Harness::Claude if path == Path::new(claude::TARGET) => Some(ResourceRole::ClaudeShared),
+        Harness::Claude => claude::classify(root, path),
         Harness::Codex if codex::is_artifact(path) => match path.to_str()? {
             "MEMORY.md" => Some(ResourceRole::CodexHandbook),
             "raw_memories.md" => Some(ResourceRole::CodexAggregate),
@@ -263,7 +272,7 @@ fn discover_once(
             linked.push(SourceId::derive(root.id(), &path)?);
         }
         if matches!(inventory, Inventory::AllPaths) || seen.insert(key) {
-            let role = resource_role(root.harness, &path);
+            let role = classify(root, &path);
             items.push(Descriptor::new(root, path, role)?);
         }
     }

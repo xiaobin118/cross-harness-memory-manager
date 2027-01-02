@@ -11,7 +11,20 @@ export function encodeRecords({items,truncated,warnings}) {
     .replaceAll('<','\\u003c').replaceAll('>','\\u003e');
 }
 
-function validate(reply, {retained, expand}) {
+// Profile responses are terminal hints. A body or expansion ticket is a protocol error.
+function validProfile(item,items) {
+  const {memory_id,source_id,harness,hint,kind,evidence} = item;
+  return !('body' in item || 'ticket' in item)
+    && /^[0-9a-f]{32}$/.test(memory_id) && /^[0-9a-f]{64}$/.test(source_id)
+    && !items.some(i=>i.memory_id === memory_id)
+    && ['dsh','claude','codex'].includes(harness)
+    && ['knowledge','progress','preference','experience','background'].includes(kind)
+    && ['user','practice','inferred'].includes(evidence)
+    && (kind !== 'preference' || evidence === 'user')
+    && typeof hint === 'string' && !!hint.trim() && Buffer.byteLength(hint) <= 384 && !/\p{Cc}/u.test(hint);
+}
+
+function validate(reply, {retained, expand, profile}) {
   if (reply?.schema_version !== 1) return reject('invalid-response');
   if (isRecallStatus(reply.status)) return reject(reply.status);
   if (reply.status !== 'ok' || !Array.isArray(reply.items) || !reply.items.length || reply.items.length > (expand ? 1 : 5)
@@ -29,7 +42,11 @@ function validate(reply, {retained, expand}) {
       return reject('invalid-response');
     }
     const source = {memory_id,version,source_id,harness,scope};
-    if (retained) {
+    if (profile) {
+      if (!validProfile(item,items)) return reject('invalid-response');
+      const {hint,kind,evidence} = item;
+      items.push({...source,hint,kind,evidence});
+    } else if (retained) {
       const {hint,ticket,kind,evidence} = item;
       if (body !== undefined || !isTicket(ticket) || typeof hint !== 'string' || !hint.trim()
           || !id(kind) || !id(evidence)) return reject('invalid-response');
@@ -45,7 +62,8 @@ function validate(reply, {retained, expand}) {
   return result;
 }
 
-export function submit({cwd,prompt}, chm, state, exec, retainedTickets) {
+export function submit({cwd,prompt}, chm, state, exec, retainedTickets, profile = false) {
+  if (profile && retainedTickets !== undefined) return reject('invalid-input');
   if (retainedTickets !== undefined && (!Array.isArray(retainedTickets) || !retainedTickets.every(isTicket))) {
     return reject('invalid-input');
   }
@@ -56,7 +74,7 @@ export function submit({cwd,prompt}, chm, state, exec, retainedTickets) {
     return reject('invalid-input');
   }
   if (Buffer.byteLength(prompt) > 16384) return reject('query-too-long');
-  return invoke(chm,state,exec,{cwd, input:prompt, retained});
+  return invoke(chm,state,exec,{cwd, input:prompt, retained, profile});
 }
 
 export function createReader(chm, state, exec) {
@@ -74,8 +92,8 @@ export function createReader(chm, state, exec) {
   };
 }
 
-function invoke(chm, state, exec, {cwd, input, retained, expand}) {
-  const {error,reply} = runRecall(chm,state,exec,{cwd,input,layered:!!retained,expand});
+function invoke(chm, state, exec, {cwd, input, retained, expand, profile}) {
+  const {error,reply} = runRecall(chm,state,exec,{cwd,input,layered:!!retained,expand,profile});
   if (error) return reject(error);
-  return validate(reply,{retained,expand});
+  return validate(reply,{retained,expand,profile});
 }

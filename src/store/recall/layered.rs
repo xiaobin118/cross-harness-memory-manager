@@ -23,6 +23,7 @@ pub(super) struct Hint {
     kind: String,
     evidence: String,
     hint: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     ticket: String,
 }
 
@@ -89,7 +90,11 @@ fn deliver(
             kind: card.kind.clone(),
             evidence: card.evidence.clone(),
             hint: card.hint.clone(),
-            ticket,
+            ticket: if matches!(route.lookup, Lookup::Profile { .. }) {
+                String::new()
+            } else {
+                ticket
+            },
         }));
     }
     Ok(())

@@ -54,7 +54,7 @@ test('activity sends only approved metadata via bounded stdin and accepts only a
   let calls = 0;
   for (const invalid of [
     {...record,consumer:'fake'}, {...record,status:'private'}, {...record,items:[]},
-    {...record,consumer:'claude',items:[{...source,level:'hint'}]},
+    {...record,consumer:'claude',items:[{...source,level:'checklist'}]},
     {...record,items:[...record.items,...record.items]},
     {...record,items:[{...record.items[0],memory_id:'private'}]},
   ]) {

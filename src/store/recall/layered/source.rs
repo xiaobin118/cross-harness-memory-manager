@@ -28,14 +28,24 @@ pub(super) fn verified_source<K: KeyProvider>(
 pub(in crate::store::recall) fn route<K: KeyProvider>(
     store: &Store<'_, K>,
     report: &mut Report,
+    config: &super::super::Routes,
     route: Route<'_>,
 ) -> Result<()> {
     let cwd = dunce::canonicalize(route.cwd)?;
+    let target = route.project;
     deliver(Route { cwd: &cwd, ..route }, report, |card| {
         // A stale or dirty card is invisible in a hook. For an explicit
         // owner edit the same failure must be returned to the reviewer.
         match verified_source(store, card) {
             Err(Error::Missing | Error::StaleVersion | Error::CaptureNotClean) => Ok(None),
+            Ok(Some(item)) if card.project != target && !card.shared(config) => {
+                let digest = super::super::ProfileGrant::fingerprint(card, target, &item)?;
+                Ok(config
+                    .profile_grants
+                    .iter()
+                    .any(|g| g.matches(card, target) && g.digest == digest)
+                    .then_some(item))
+            }
             other => other,
         }
     })

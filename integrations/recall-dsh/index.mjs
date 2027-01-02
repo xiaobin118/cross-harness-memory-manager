@@ -40,7 +40,11 @@ async function request({chm, state}, args, input, signal, timeout) {
 }
 
 export async function recall(config, cwd, query, signal, invoke = request) {
-  const stdout = await invoke(config,['recall','--cwd',cwd,'--query-stdin'],query,signal,3000);
+  if (config.profile !== undefined && typeof config.profile !== 'boolean') return report('invalid-config');
+  const profile = config.profile === true;
+  const args = ['recall','--cwd',cwd,'--query-stdin'];
+  if (profile) args.push('--profile');
+  const stdout = await invoke(config,args,query,signal,3000);
   let record;
   const text = renderReply(stdout,signal,(status,items = []) => {
     if (config.activity !== true || signal.aborted) return;
@@ -48,10 +52,10 @@ export async function recall(config, cwd, query, signal, invoke = request) {
     for (const {memory_id,version,source_id,harness,scope} of items) {
       if (!/^[0-9a-f]{32}$/.test(memory_id) || !/^[0-9a-f]{64}$/.test(source_id)
           || !labels.has(harness)) return;
-      checked.push({memory_id,version,source_id,harness,scope,level:'body'});
+      checked.push({memory_id,version,source_id,harness,scope,level:profile ? 'hint' : 'body'});
     }
     record = {consumer:'dsh',status,items:checked};
-  });
+  },profile);
   if (record) {
     try {
       const output = await invoke(config,['activity','record','--cwd',cwd],JSON.stringify(record),signal,1400);
@@ -67,7 +71,20 @@ export async function recall(config, cwd, query, signal, invoke = request) {
 // DSH installs this plugin as a standalone file. Keep display labels local.
 const labels = new Map([['claude','Claude'],['codex','Codex'],['dsh','DSH']]);
 
-export function renderReply(stdout, signal, observe) {
+// Profile responses are terminal hints. A body or expansion ticket is a protocol error.
+function validProfile(item,items) {
+  const {memory_id,source_id,harness,hint,kind,evidence} = item;
+  return !('body' in item || 'ticket' in item)
+    && /^[0-9a-f]{32}$/.test(memory_id) && /^[0-9a-f]{64}$/.test(source_id)
+    && !items.some(i=>i.memory_id === memory_id)
+    && ['dsh','claude','codex'].includes(harness)
+    && ['knowledge','progress','preference','experience','background'].includes(kind)
+    && ['user','practice','inferred'].includes(evidence)
+    && (kind !== 'preference' || evidence === 'user')
+    && typeof hint === 'string' && !!hint.trim() && Buffer.byteLength(hint) <= 384 && !/\p{Cc}/u.test(hint);
+}
+
+export function renderReply(stdout, signal, observe, profile = false) {
   let result;
   try {
     result = JSON.parse(stdout);
@@ -88,10 +105,16 @@ export function renderReply(stdout, signal, observe) {
     const {memory_id, version, source_id, harness, scope, body} = item ?? {};
     if (!isId(memory_id) || !isId(source_id) || !isId(harness)
       || !Number.isSafeInteger(version) || version < 1
-      || !['project', 'global'].includes(scope) || typeof body !== 'string' || !body) {
-      return report('invalid-response');
+      || !['project', 'global'].includes(scope)) return report('invalid-response');
+    const source = {memory_id, version, source_id, harness, scope};
+    if (profile) {
+      if (!validProfile(item,items)) return report('invalid-response');
+      const {hint,kind,evidence} = item;
+      items.push({...source,hint,kind,evidence});
+    } else {
+      if (typeof body !== 'string' || !body) return report('invalid-response');
+      items.push({...source,body});
     }
-    items.push({memory_id, version, source_id, harness, scope, body});
   }
   // Keep the content in a single quoted data block even for Markdown with tags.
   const data = JSON.stringify(items).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
@@ -103,7 +126,7 @@ export function renderReply(stdout, signal, observe) {
   if (signal?.aborted) return;
   observe?.('ok',items);
   const sources = new Set(items.map(item => labels.get(item.harness) ?? '其他'));
-  report('返回 ' + items.length + ' 条正文 · 来源 ' + [...sources].join('、'));
+  report('返回 ' + items.length + (profile ? ' 条提示 · 来源 ' : ' 条正文 · 来源 ') + [...sources].join('、'));
   for (const code of new Set(result.warnings)) report(code);
   if (result.truncated) report('truncated');
   return text;

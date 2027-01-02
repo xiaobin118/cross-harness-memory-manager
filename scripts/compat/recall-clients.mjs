@@ -56,16 +56,17 @@ export function observedItem(host, messages, query, expected, single = false) {
       || !item.source_id || (expected.source_id && item.source_id !== expected.source_id)
       || (expected.scope && item.scope !== expected.scope)
       || (expected.harness && item.harness !== expected.harness)) return null;
+  if (expected.hint !== undefined) assert.deepEqual(item,expected);
   return item;
 }
 
 const sessions = new Set();
 
-async function probe(host,{chm,state,cwd,query,expected,mode = 'recall',activity = false}) {
+async function probe(host,{chm,state,cwd,query,expected,mode = 'recall',activity = false, forbidden}) {
   return isolated('recall-'+host, async ({env}) => {
     await checkProject(cwd);
     if (mode === 'unavailable') chm = join(env.HOME,'absent-chm');
-    const config = mode === 'disabled' ? {} : hookConfig(host,chm,state,activity ? '--activity' : undefined);
+    const config = mode === 'disabled' ? {} : hookConfig(host,chm,state,...(expected.hint ? ['--profile'] : []),...(activity ? ['--activity'] : []));
     const options = {env,project:cwd,prompt:query};
     const requests = [];
     let session;
@@ -86,18 +87,19 @@ async function probe(host,{chm,state,cwd,query,expected,mode = 'recall',activity
     }
     if (sessions.has(session.id) || requests.length !== 1) throw Error(host+' session');
     sessions.add(session.id);
+    if (forbidden) assert.ok(!JSON.stringify(requests[0]).includes(forbidden));
     const item = observedItem(host,requests[0],query,expected,activity);
     if (mode !== 'recall') {
       const context = JSON.stringify(requests[0]);
       if (item || context.includes(expected.memory_id) || context.includes('CHM recall.')
-          || context.includes(expected.body.trim())) {
+          || context.includes((expected.hint ?? expected.body).trim())) {
         throw Error(host+' unexpected recall');
       }
       return {version:session.version, mode, session_loaded:'unknown', first_request_verified:true};
     }
     if (!item) throw Error(host+' recall absent');
     return {
-      version:session.version, mode:'automatic', session_loaded:true, body_verified:true,
+      version:session.version, mode:'automatic', session_loaded:true, ...(expected.hint ? {hint_verified:true} : {body_verified:true}),
       first_request_verified:true,
       memory_id:item.memory_id, memory_version:item.version, source_id:item.source_id,
       harness:item.harness, scope:item.scope,
@@ -108,8 +110,8 @@ async function probe(host,{chm,state,cwd,query,expected,mode = 'recall',activity
 export async function probeClients(options) {
   const {cwd,query,expected,mode = 'recall'} = options;
   if (!['recall','disabled','unavailable'].includes(mode)
-      || !isAbsolute(cwd) || !query.trim() || !expected.body?.trim()
-      || !expected.memory_id || query.includes(expected.body.trim())
+      || !isAbsolute(cwd) || !query.trim() || !(expected.hint ?? expected.body)?.trim()
+      || !expected.memory_id || query.includes((expected.hint ?? expected.body).trim())
       || query.includes(expected.memory_id)) throw Error('bad probe input');
   await checkHost();
   return {claude:await probe('claude',options), codex:await probe('codex',options)};

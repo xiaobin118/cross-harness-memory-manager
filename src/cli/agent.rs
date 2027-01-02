@@ -12,6 +12,7 @@ use std::path::Path;
 #[derive(Subcommand)]
 pub(super) enum AgentCommand {
     /// Review this project's layered recall cards in an existing library.
+    #[command(visible_alias = "profile")]
     Cards {
         #[arg(long, conflicts_with = "key_stdin")]
         project: String,

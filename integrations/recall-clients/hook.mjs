@@ -5,9 +5,9 @@ import {submit,createReader} from './exchange.mjs';
 import {notice,contextText,renderHook} from './presentation.mjs';
 export {localAbsolute} from './cli-transport.mjs';
 
-export function runHook(event, chm, state, exec = undefined, consumer) {
+export function runHook(event, chm, state, exec = undefined, consumer, profile = false) {
   if (event?.hook_event_name !== 'UserPromptSubmit') return notice('invalid-input');
-  const records = submit(event,chm,state,exec);
+  const records = submit(event,chm,state,exec,undefined,profile);
   return withActivity(renderHook(records),chm,state,event.cwd,consumer,exec,records.status,records.items);
 }
 
@@ -48,13 +48,14 @@ if (import.meta.main) {
   try {
     const [chm,state,...options] = process.argv.slice(2);
     const layered = options[0] === '--layered-codex';
-    if (layered) options.shift();
+    const profile = options[0] === '--profile';
+    if (layered || profile) options.shift();
     if (options.length > 1 || (options.length && !(options[0] === '--activity-codex'
         || (!layered && options[0] === '--activity-claude')))) throw Error('invalid-input');
     const consumer = options[0]?.slice('--activity-'.length);
     const event = await readEvent();
     const output = layered ? runLayeredHook(event,chm,state,[],undefined,undefined,consumer)
-      : runHook(event,chm,state,undefined,consumer);
+      : runHook(event,chm,state,undefined,consumer,profile);
     console.log(JSON.stringify(output));
   } catch {
     console.log(JSON.stringify(notice('invalid-input')));

@@ -20,6 +20,9 @@ pub(super) struct Recall {
     /// Read up to 16 KiB of UTF-8 task text without exposing it in argv.
     #[arg(long, conflicts_with = "key_stdin")]
     query_stdin: bool,
+    /// Return only reviewed hints for the mapped task, with no expansion tickets.
+    #[arg(long, conflicts_with_all = ["layered_codex","expand_codex"])]
+    profile: bool,
     /// Opt into task-specific, versioned hints for the Codex experiment.
     #[arg(long)]
     layered_codex: bool,
@@ -61,6 +64,7 @@ impl Cli {
         };
         let request = match expand_codex {
             Some(ticket) => RecallRequest::ExpandCodex(ticket),
+            None if args.profile => RecallRequest::Profile(&text),
             None if *layered_codex => RecallRequest::LayeredCodex(&text),
             None => RecallRequest::Full(&text),
         };

@@ -516,3 +516,101 @@ fn card_review_never_recreates_missing_lock_files() {
         assert!(!path.exists(), "apply created {name}");
     }
 }
+
+fn profile(lab: &Lab, cwd: &str, query: &str) -> Value {
+    lab.run(&["recall", "--profile", "--cwd", cwd, "--query", query])
+}
+
+fn commit_card(lab: &Lab, request: &Value) {
+    let view = edit(lab, request, None);
+    edit(lab, request, token(&view));
+}
+
+#[test]
+fn target_grants_are_hint_only_and_invalidated_by_card_or_source_edits() {
+    let (lab, mut card) = fixture();
+    card["topics"] = json!(["#数学", "attention"]);
+    commit_card(&lab, &card);
+    let grant =
+        json!({"action":"share","memory_id":card["memory_id"],"version":1,"target":"other"});
+    let prompt = "#数学 复习";
+    assert_eq!(profile(&lab, "other", prompt)["status"], "no-match");
+    commit_card(&lab, &grant);
+    let view = profile(&lab, "other", prompt);
+    assert_eq!(view["items"][0]["hint"], HINT);
+    for secret in ["privatebody", "ticket", "body", "demo"] {
+        assert!(!view.to_string().contains(secret));
+    }
+    assert_eq!(lab.recall("other", "matrix")["items"], json!([]));
+    assert_eq!(profile(&lab, "other", "#数学 #other")["items"], json!([]));
+    assert_eq!(profile(&lab, "other", "#数学 禁用记忆")["items"], json!([]));
+    assert_eq!(
+        lab.run(&[
+            "recall",
+            "--layered-codex",
+            "--cwd",
+            "other",
+            "--query",
+            "教我 Self-Attention"
+        ])["items"],
+        json!([])
+    );
+    let catalog = lab.run(&["catalog", "--project", "demo"]);
+    assert_eq!(catalog["items"][0]["kind"], "knowledge");
+    assert_eq!(catalog["items"][0]["sources"][0]["role"], "dsh-topic");
+    assert_eq!(catalog["items"][0]["hint_targets"], json!(["other"]));
+    assert!(!catalog.to_string().contains(HINT));
+    card["hint"] = json!(CORRECTION);
+    commit_card(&lab, &card);
+    assert_eq!(profile(&lab, "other", prompt)["items"], json!([]));
+    commit_card(&lab, &grant);
+    assert_eq!(
+        profile(&lab, "other", prompt)["items"][0]["hint"],
+        CORRECTION
+    );
+    lab.put("topics/math.md", "unapproved source v2");
+    lab.run(&["scan"]);
+    assert_eq!(profile(&lab, "other", prompt)["items"], json!([]));
+    let mut revoke = grant;
+    revoke["action"] = json!("unshare");
+    commit_card(&lab, &revoke);
+    assert_eq!(list(&lab, "demo")[0]["targets"], json!([]));
+}
+
+#[test]
+fn catalog_preserves_native_classification_without_promoting_it_to_a_preference() {
+    let lab = Lab::new();
+    lab.run(&[
+        "root",
+        "add",
+        "--path",
+        "unmapped",
+        "--project",
+        "demo",
+        "--harness",
+        "claude",
+        "--claude-native",
+    ]);
+    lab.put(
+        "unmapped/rules.md",
+        "---\ntype: feedback\n---\norchard privatebody",
+    );
+    lab.run(&["scan"]);
+    let catalog = lab.run(&["catalog", "--project", "demo"]);
+    let item = &catalog["items"][0];
+    assert_eq!(item["native_type"], "feedback");
+    assert_eq!(item["sources"][0]["role"], "claude-topic");
+    assert!(item["kind"].is_null());
+    assert!(!catalog.to_string().contains("privatebody"));
+    let card = json!({"action":"set","memory_id":item["memory_id"],"version":1,
+        "topics":["#orchard"],"kind":"preference","evidence":"user","hint":"Follow local convention"});
+    commit_card(&lab, &card);
+    assert_eq!(
+        profile(&lab, "work", "#orchard")["items"][0]["harness"],
+        "claude"
+    );
+    assert_eq!(
+        profile(&lab, "work", "#orchard 请用英文简短回答")["items"],
+        json!([])
+    );
+}

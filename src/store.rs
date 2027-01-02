@@ -4,6 +4,7 @@ mod audit;
 mod context;
 mod diagnose;
 mod event;
+pub mod extract;
 mod load_status;
 mod materialize;
 mod query;
@@ -18,6 +19,7 @@ pub use load_status::{
     LoadStatus, SIGNED_LIMIT, SessionReport, SignedOutcome, StoredEvidence, read_agent_cursor,
 };
 pub use query::MemorySummary;
+pub use recall::CatalogEntry;
 // Preserve the original library entry points for existing clients.
 pub use crate::application::recall::{RecallRequest, recall, recall_request};
 

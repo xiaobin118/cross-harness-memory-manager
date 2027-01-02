@@ -1,12 +1,14 @@
 # Cross-Harness Memory Manager
 
-**CHM 的目标是让已有记忆能力的 AI Harness 协同工作，实现记忆互操作性。**
+CHM 是一个 **Memory Interoperability Layer（记忆互操作层）**。
+
+**让已有记忆能力的 AI Harness 协同工作，实现记忆互操作性**
 
 DeepSeek Harness（DSH）、Claude Code 和 Codex 各自保留原生记忆机制。CHM 在本机连接这些工具，让它们按任务复用你允许共享的知识、偏好和经验。这样，换模型、Agent 或开发工具时，你就不用从头解释自己的习惯、项目约定和学习进度。
 
 *CHM makes the built-in memory systems of different AI harnesses interoperable, so you can switch tools without explaining your work and preferences all over again.*
 
-[快速开始](#快速开始) · [桌面应用](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [接入自己的项目](#接入自己的项目) · [命令参考](docs/cli-reference.md)
+[快速开始](#快速开始) · [跨工具共享一条提示](docs/interoperability.md) · [桌面应用](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [接入自己的项目](#接入自己的项目) · [命令参考](docs/cli-reference.md)
 
 ## 产品演示视频 · Product demo video
 
@@ -17,6 +19,17 @@ DeepSeek Harness（DSH）、Claude Code 和 Codex 各自保留原生记忆机制
 视频依次介绍 CHM 是什么、终端快速上手（登记 → 扫描 v1 → 修改后成为 v2 → 导出与自动召回 → 预览回写）、桌面端实景、三种用法、优点，以及仍在开发中的限制。视频由 [`demo/make-video.py`](demo/make-video.py) 生成。
 
 ## 记忆如何跨工具复用
+
+假设你在 Claude Code 里记录过一次发布事故。切到 Codex 或 DSH 时，你可能只希望它记得“发布前检查构建缓存”。[短提示模式](docs/interoperability.md)让你审核这句话，指定接收项目，并用 `#orchard` 之类的任务标签触发召回。接收方拿到提示，不随附事故原文或展开凭证。
+
+| 操作 | CHM 如何处理 |
+| --- | --- |
+| [读取 Claude 原生记忆](docs/adapter-support.md#claude-原生记忆) | 显式启用后，只读索引和同级主题，保留来源类型 |
+| [从 Codex 提取偏好](docs/codex-extraction.md) | 在本机核对密钥、版本和固定表达，确认后另存为 DSH 短句 |
+| [查看统一目录](docs/interoperability.md) | `memory catalog` 按版本列出来源、类型、阻断原因和共享范围 |
+| [管理偏好、知识、经验和学习进度](docs/interoperability.md) | 三个宿主共用审核过的提示，可按项目授权和撤销 |
+
+### 在同一个项目复用正文
 
 以同一个 `orchard` 项目为例。完成[项目映射和自动召回配置](docs/shared-recall.md)后，你可以在三个工具之间接着工作。
 
@@ -269,7 +282,7 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 
 确认后，Agent 用 `memory agent manage --project orchard --accept 候选ID` 登记、采集并诊断。后续省略 `--accept` 就能刷新该项目全部已登记目录。请一直使用相同的私有 `--state-dir`。管理命令不会自动合并、裁决冲突或写入宿主文件。
 
-查看[安装步骤、目录规则与可运行示例](docs/environment-discovery.md)。Claude 原生索引等未支持的文件只列清单，Codex 正文需要密钥并保持密封。
+查看[安装步骤、目录规则与可运行示例](docs/environment-discovery.md)。默认只清点 Claude 原生索引和主题。确认读取范围后可开启 `--claude-native`。Codex 正文需要密钥并保持密封。
 
 如果 DSH 和 Claude 给出不同的生产端口，`review-context` 本身无法判断该用哪个。参见[让 Agent 比较两条记忆的对话示例](docs/agent-memory-management.md#现在怎么用)和[跨来源审阅设计](docs/agent-memory-management.md#分工和数据边界)。
 
@@ -287,8 +300,8 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 | `--harness` | `--path` 指向哪里 | 能做什么 |
 | --- | --- | --- |
 | `dsh` | 项目下的 `.dsh/memory/` | 只读第一层 topic Markdown。索引、个人资料和日期日志只列清单 |
-| `claude` | Claude 项目记忆目录或单独的测试目录 | 读取 `shared.md`。仅可回写显式绑定并独占的同项目文件，不改索引 |
-| `codex` | `$CODEX_HOME/memories/` | 只读指定手册、摘要和原始记录。需要密钥，正文不进入普通检索和上下文导出 |
+| `claude` | Claude 项目记忆目录或单独的测试目录 | 默认读取 `shared.md`，可选只读 `MEMORY.md` 和第一层主题。仅可回写显式绑定并独占的同项目 `shared.md` |
+| `codex` | `$CODEX_HOME/memories/` | 只读指定手册、摘要和原始记录。需要密钥，正文不进入普通检索和上下文导出。可单独批准提取固定短句 |
 
 管理器只扫描已登记的目录。未知格式标为 `inventory-only`，不导入正文。Codex 目录可能包含多个项目的记录，登记时指定项目不会按线程过滤。先核对[支持的文件和真实宿主验证范围](docs/adapter-support.md)及[密钥要求](docs/cli-reference.md#本地扫描和检索)。
 

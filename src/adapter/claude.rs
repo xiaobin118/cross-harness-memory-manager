@@ -1,7 +1,63 @@
-use crate::model::{Binding, CanonicalRevision, Harness, RegisteredRoot, RenderedFile};
+use crate::model::{
+    Binding, CanonicalRevision, Harness, RegisteredRoot, RenderedFile, ResourceRole,
+};
 use crate::{Error, Result};
+use std::path::Path;
 
 pub(super) const TARGET: &str = "shared.md";
+
+pub(super) fn classify(root: &RegisteredRoot, path: &Path) -> Option<ResourceRole> {
+    let name = path.to_str()?;
+    if name == TARGET {
+        return Some(ResourceRole::ClaudeShared);
+    }
+    if !root.claude_native() || name.starts_with('.') || name.eq_ignore_ascii_case(TARGET) {
+        return None;
+    }
+    match name {
+        "MEMORY.md" => Some(ResourceRole::ClaudeIndex),
+        _ if name.ends_with(".md") => Some(ResourceRole::ClaudeTopic),
+        _ => None,
+    }
+}
+
+/// Metadata only. Recognize a single plain top-level type in a closed
+/// frontmatter block. Never follow a link or interpret arbitrary YAML.
+pub fn claude_memory_type(body: &str) -> Option<&'static str> {
+    let mut lines = body.trim_start_matches('\u{feff}').lines();
+    if lines.next()? != "---" {
+        return None;
+    }
+    let mut kind = None;
+    for line in lines {
+        if line == "---" {
+            return kind;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim_end() != "type" {
+            continue;
+        }
+        if kind.is_some() {
+            return None;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(value);
+        kind = Some(match value {
+            "user" => "user",
+            "feedback" => "feedback",
+            "project" => "project",
+            "reference" => "reference",
+            _ => return None,
+        });
+    }
+    None
+}
 
 impl Binding {
     /// The caller must establish ownership explicitly. Discovery never grants it.

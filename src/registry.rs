@@ -74,17 +74,20 @@ pub fn read_lock(state: &Path) -> Result<File> {
 }
 
 pub fn add(state: &Path, root: RegisteredRoot) -> Result<RegisteredRoot> {
-    register(state, std::slice::from_ref(&root), false)?;
-    Ok(root)
+    register(state, std::slice::from_ref(&root), false)?
+        .roots
+        .into_iter()
+        .find(|item| item.id() == root.id())
+        .ok_or(Error::Missing)
 }
 
 /// Commit a reviewed batch under one lock. Automated enrollment must never
 /// give a second project or adapter ownership of an existing endpoint.
 pub(crate) fn enroll(state: &Path, roots: &[RegisteredRoot]) -> Result<()> {
-    register(state, roots, true)
+    register(state, roots, true).map(|_| ())
 }
 
-fn register(state: &Path, roots: &[RegisteredRoot], exclusive: bool) -> Result<()> {
+fn register(state: &Path, roots: &[RegisteredRoot], exclusive: bool) -> Result<Registry> {
     for root in roots {
         root.validate_identity()?;
     }
@@ -92,7 +95,7 @@ fn register(state: &Path, roots: &[RegisteredRoot], exclusive: bool) -> Result<(
     let lock = lock_file(state)?;
     lock.lock()?;
     let mut registry = list(state)?;
-    let before = registry.roots.len();
+    let mut changed = false;
     for root in roots {
         if exclusive
             && registry
@@ -102,17 +105,25 @@ fn register(state: &Path, roots: &[RegisteredRoot], exclusive: bool) -> Result<(
         {
             return Err(Error::ScopeMismatch);
         }
-        if !registry.roots.iter().any(|old| old.id() == root.id()) {
+        if let Some(old) = registry.roots.iter_mut().find(|old| old.id() == root.id()) {
+            // Automated enrollment and repeated ordinary registrations never
+            // implicitly broaden or reset the selected read policy.
+            if !exclusive && root.claude_native() && !old.claude_native() {
+                *old = root.clone();
+                changed = true;
+            }
+        } else {
             registry.roots.push(root.clone());
+            changed = true;
         }
     }
-    if registry.roots.len() == before {
-        return Ok(());
+    if !changed {
+        return Ok(registry);
     }
     validate_roots(&registry.roots)?;
     let mut tmp = NamedTempFile::new_in(state)?;
     serde_json::to_writer_pretty(&mut tmp, &registry)?;
     tmp.as_file().sync_all()?;
     tmp.persist(state.join("roots.json")).map_err(|e| e.error)?;
-    Ok(())
+    Ok(registry)
 }

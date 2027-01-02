@@ -4,7 +4,7 @@ use super::{Diagnosis, Store, diagnose::diagnosis_filtered};
 use crate::{
     Error, Result, adapter, collector,
     keys::KeyProvider,
-    model::{Harness, RegisteredRoot, ResourceRole, SourceId, project_scope},
+    model::{Harness, RegisteredRoot, SourceId, project_scope},
     registry,
     vault::{self, BodyRef},
 };
@@ -280,13 +280,14 @@ impl Selection {
     ) -> bool {
         let e = &input.evidence;
         e.scope.as_deref() == Some(scope)
-            && matches!(e.role, ResourceRole::DshTopic | ResourceRole::ClaudeShared)
-            && e.relative_path.components().count() == 1
-            && adapter::resource_role(e.harness, &e.relative_path) == Some(e.role)
+            && e.harness != Harness::Codex
             && e.rule_version == adapter::RULE_VERSION
-            && roots
-                .iter()
-                .any(|r| r.project() == project && r.id() == e.root_id && r.harness() == e.harness)
+            && roots.iter().any(|r| {
+                r.project() == project
+                    && r.id() == e.root_id
+                    && r.harness() == e.harness
+                    && adapter::classify(r, &e.relative_path) == Some(e.role)
+            })
             && self.bindings.iter().any(|b| {
                 b.source.as_deref() == Some(input.source_id.as_str())
                     && b.root.as_deref() == Some(&e.root_id)

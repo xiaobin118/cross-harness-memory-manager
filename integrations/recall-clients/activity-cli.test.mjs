@@ -34,12 +34,12 @@ test('real CLI records consumption by configured host without storing task or bo
     }));
     const list = async project => (await cli('activity','list','--project',project)).items;
     const event = {hook_event_name:'UserPromptSubmit',cwd,prompt:'orchard',consumer:'untrusted'};
-    async function hook(host) {
+    async function hook(host,profile=false) {
       const script = fileURLToPath(new URL('./hook.mjs',import.meta.url));
       const flags = [];
       if (host) {
-        const handler = hookConfig(host,chm,state,'--activity').hooks.UserPromptSubmit[0].hooks[0];
-        flags.push((handler.commandWindows ?? handler.command).split(' ').at(-1));
+        const handler = hookConfig(host,chm,state,...(profile ? ['--profile'] : []),'--activity').hooks.UserPromptSubmit[0].hooks[0];
+        flags.push(...(handler.commandWindows ?? handler.command).split(' ').slice(profile ? -2 : -1));
       }
       const reply = await run(process.execPath,[script,chm,state,...flags],{env,cwd,input:JSON.stringify(event)});
       assert.equal(reply.code,0);
@@ -73,5 +73,41 @@ test('real CLI records consumption by configured host without storing task or bo
     event.prompt = 'qwertyasdf';
     assert.match((await hook('codex')).systemMessage,/no-match.*[0-9a-f]{32}$/);
     assert.equal((await list('demo')).length,4);
+    // Remove the broad grant. Share just one reviewed hint to demo.
+    const card = {action:'set',memory_id,version:1,kind:'knowledge',evidence:'practice',
+      topics:['#orchard'],hint:'reviewed hint'};
+    await writeFile(join(state,'recall.json'),JSON.stringify({schema_version:1,projects:[{cwd,project:'demo'}]}));
+    async function edit(change) {
+      const args = ['--state-dir',state,'--json','memory','agent','profile','--project','prefs','--edit-stdin'];
+      const input = JSON.stringify(change);
+      const preview = await run(chm,args,{env,cwd,input});
+      assert.equal(preview.code,0,preview.stderr);
+      const saved = await run(chm,[...args,'--apply',JSON.parse(preview.stdout).cards.token],{env,cwd,input});
+      assert.equal(saved.code,0,saved.stderr);
+    }
+    await edit(card);
+    await edit({action:'share',memory_id,version:1,target:'demo'});
+    assert.equal((await cli('recall','--cwd',cwd,'--query','approved')).status,'no-match');
+    event.prompt = 'check #orchard';
+    const check = text => {
+      const data = JSON.parse(text.split('\n').at(-1));
+      const [hint] = data.items ?? data;
+      assert.equal(hint.memory_id,memory_id);
+      assert.equal(hint.hint,card.hint);
+      assert.equal(hint.scope,'global');
+      assert.doesNotMatch(text,/ticket|body|marker/);
+    };
+    for (const host of ['claude','codex']) {
+      check((await hook(host,true)).hookSpecificOutput.additionalContext);
+    }
+    apply({on:(_,fn)=>{ preStep=fn; }},{enabled:true,profile:true,activity:true,chm,state});
+    task.content[0].text = event.prompt;
+    const profiled = await preStep(payload,async () => ({kind:'enter',messages:[task]}));
+    check(profiled.messages[1].content[0].text);
+    const activity = (await list('demo')).filter(row=>row.items[0]?.level === 'hint');
+    assert.deepEqual(activity.map(row=>row.consumer).sort(),['claude','codex','dsh']);
+    assert.ok(activity.every(row=>row.items.length===1 && row.items[0].memory_id===memory_id));
+    await edit({action:'unshare',memory_id,version:1,target:'demo'});
+    assert.equal((await hook('claude',true)).hookSpecificOutput,undefined);
     assert.deepEqual((await cli('evidence','list','--project','demo')).items,[]);
   }));

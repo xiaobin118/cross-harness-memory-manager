@@ -258,3 +258,115 @@ fn stdin_key_is_exact_isolated_and_never_review_text() {
     invoke(dir, &["scan"], Some(&[45; 32]), Some("key-unavailable"));
     assert_eq!(fs::read_to_string(&marker).unwrap(), system);
 }
+
+#[test]
+fn codex_reviewed_template_is_version_bound_and_isolated_from_source() {
+    let temp = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let dir = temp.path();
+    let register = |path: &str, harness: &str, project: &str| {
+        fs::create_dir(dir.join(path)).unwrap();
+        invoke(
+            dir,
+            &[
+                "root",
+                "add",
+                "--project",
+                project,
+                "--harness",
+                harness,
+                "--path",
+                path,
+            ],
+            None,
+            None,
+        )["root"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let original = register("codex", "codex", "demo");
+    let target = register("topics", "dsh", "demo");
+    let unrelated = register("other", "dsh", "foreign");
+    let source = dir.join("codex/MEMORY.md");
+    let content = "orangesampleone\n- Use pnpm.\npassword: orangesampletwo\nDo not use pnpm\n使用中文回答。\n";
+    fs::write(&source, content).unwrap();
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    let run = |args: &[&str]| invoke(dir, args, Some(&key), None);
+    let scanned = run(&["scan"]);
+    let id = scanned["items"][0]["memory_id"].as_str().unwrap();
+    let args = [
+        "extract-codex",
+        "--memory",
+        id,
+        "--version",
+        "1",
+        "--project",
+        "demo",
+        "--target",
+        &target,
+    ];
+    let mut wrong = args;
+    wrong[8] = &unrelated;
+    invoke(dir, &wrong, Some(&key), Some("scope-mismatch"));
+    wrong[8] = &original;
+    invoke(dir, &wrong, Some(&key), Some("scope-mismatch"));
+    invoke(dir, &args, None, Some("key-unavailable"));
+    let candidates = run(&args);
+    let found = candidates["extraction"]["candidates"].as_array().unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0]["line"], 2);
+    assert_eq!(found[1]["line"], 5);
+    let mut select = args.to_vec();
+    select.extend(["--line", "3"]);
+    invoke(dir, &select, Some(&key), Some("projection-denied"));
+    select[10] = "2";
+    let result = run(&select);
+    let preview = &result["extraction"];
+    let topic = dir.join("topics").join(preview["topic"].as_str().unwrap());
+    assert!(!topic.exists());
+    assert!(preview["preview"].as_str().unwrap().contains("pnpm"));
+    assert!(!preview["preview"].as_str().unwrap().contains("Use pnpm."));
+    let mut apply = select.clone();
+    apply.extend(["--apply", preview["token"].as_str().unwrap()]);
+    apply[10] = "5";
+    invoke(dir, &apply, Some(&key), Some("policy-changed"));
+    apply[10] = "2";
+    fs::write(&source, "Use yarn").unwrap();
+    invoke(dir, &apply, Some(&key), Some("stale-version"));
+    fs::write(&source, content).unwrap();
+    assert_eq!(run(&apply)["extraction"]["published"], true);
+    assert_eq!(
+        fs::read_to_string(&topic).unwrap(),
+        preview["preview"].as_str().unwrap()
+    );
+    fs::write(&topic, "existing").unwrap();
+    invoke(dir, &apply, Some(&key), Some("stale-version"));
+    assert_eq!(fs::read_to_string(&topic).unwrap(), "existing");
+    fs::write(&topic, preview["preview"].as_str().unwrap()).unwrap();
+    run(&["scan"]);
+    fs::write(
+        dir.join("state/recall.json"),
+        json!({"schema_version":1,"projects":[{"cwd":dir,"project":"demo"}]}).to_string(),
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_chm"))
+        .arg("--state-dir")
+        .arg(dir.join("state"))
+        .args(["--json", "memory", "recall", "--cwd"])
+        .arg(dir)
+        .args(["--query", "pnpm"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let recall: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(recall["status"], "ok");
+    assert_eq!(recall["items"].as_array().unwrap().len(), 1);
+    assert_eq!(recall["items"][0]["harness"], "dsh");
+    assert_eq!(run(&["show", id])["memory"]["indexed"], false);
+    assert_eq!(fs::read_to_string(&source).unwrap(), content);
+    fs::write(&source, "Use yarn").unwrap();
+    run(&["scan"]);
+    invoke(dir, &select, Some(&key), Some("stale-version"));
+    check_state(&dir.join("state"), &key);
+}

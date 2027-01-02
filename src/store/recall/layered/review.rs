@@ -1,5 +1,5 @@
 //! Owner-side card management. A review token pins the proposed change,
-//! existing routing policy and source snapshot. It never creates a grant.
+//! existing routing policy and source snapshot. Hint sharing requires a separate explicit edit.
 use super::{Card, identity, source::verified_source, valid};
 use crate::{
     Error, Result,
@@ -24,6 +24,16 @@ enum Edit {
         topics: Vec<String>,
         hint: String,
     },
+    Share {
+        memory_id: String,
+        version: u64,
+        target: String,
+    },
+    Unshare {
+        memory_id: String,
+        version: u64,
+        target: String,
+    },
     Remove {
         memory_id: String,
         version: u64,
@@ -31,7 +41,7 @@ enum Edit {
 }
 
 impl Card {
-    fn shared(&self, routes: &Routes) -> bool {
+    pub(in crate::store::recall) fn shared(&self, routes: &Routes) -> bool {
         routes.global.iter().any(|g| {
             g.project == self.project && g.memory_id == self.memory_id && g.version == self.version
         })
@@ -39,8 +49,14 @@ impl Card {
 
     // This is management metadata from the owner's configuration, including
     // stale entries so that revocation never depends on a readable snapshot.
-    fn metadata(&self, routes: &Routes) -> Value {
-        json!({"memory_id": self.memory_id, "version": self.version, "kind": self.kind,
+    pub(in crate::store::recall) fn metadata(&self, routes: &Routes) -> Value {
+        let targets: Vec<_> = routes
+            .profile_grants
+            .iter()
+            .filter(|g| g.matches(self, &g.target))
+            .map(|g| &g.target)
+            .collect();
+        json!({"targets":targets,"memory_id": self.memory_id, "version": self.version, "kind": self.kind,
             "evidence": self.evidence, "topics": self.topics, "global": self.shared(routes)})
     }
 }
@@ -107,7 +123,8 @@ impl<K: KeyProvider> Store<'_, K> {
             return Err(Error::InvalidInput);
         }
         let edit: Edit = serde_json::from_slice(bytes)?;
-        let (id, version, proposal) = match edit {
+        let sharing = matches!(&edit, Edit::Share { .. });
+        let (id, version, proposal, target) = match edit {
             Edit::Set {
                 memory_id,
                 version,
@@ -128,9 +145,19 @@ impl<K: KeyProvider> Store<'_, K> {
                 if !valid(std::slice::from_ref(&card)) {
                     return Err(Error::InvalidInput);
                 }
-                (memory_id, version, Some(card))
+                (memory_id, version, Some(card), None)
             }
-            Edit::Remove { memory_id, version } => (memory_id, version, None),
+            Edit::Remove { memory_id, version } => (memory_id, version, None, None),
+            Edit::Share {
+                memory_id,
+                version,
+                target,
+            }
+            | Edit::Unshare {
+                memory_id,
+                version,
+                target,
+            } => (memory_id, version, None, Some(target)),
         };
         let index = routes
             .codex_cards
@@ -140,7 +167,42 @@ impl<K: KeyProvider> Store<'_, K> {
         let before = previous.map(|c| c.metadata(&routes));
         let capture = existing_lock(state, "ingress.lock")?;
         capture.lock_shared()?;
-        let (source, global) = if let Some(card) = proposal {
+        let (source, global) = if let Some(target) = target {
+            let card = previous.ok_or(Error::Missing)?;
+            if card.version != version {
+                return Err(Error::StaleVersion);
+            }
+            let shared = card.shared(&routes);
+            let prior = routes
+                .profile_grants
+                .iter()
+                .position(|g| g.matches(card, &target));
+            if sharing {
+                if shared
+                    || !routes.mapped(&target)
+                    || target == project
+                    || prior.is_some()
+                    || routes.profile_grants.len() >= 256
+                {
+                    return Err(Error::InvalidInput);
+                }
+                let item = self.reviewed_source(card)?;
+                let digest = super::super::ProfileGrant::fingerprint(card, &target, &item)?;
+                routes.profile_grants.push(super::super::ProfileGrant {
+                    pin: super::super::Grant {
+                        project: project.into(),
+                        memory_id: id.clone(),
+                        version,
+                    },
+                    target,
+                    digest,
+                });
+                (Some(item), false)
+            } else {
+                routes.profile_grants.remove(prior.ok_or(Error::Missing)?);
+                (None, shared)
+            }
+        } else if let Some(card) = proposal {
             let item = self.reviewed_source(&card)?;
             let shared = card.shared(&routes);
             if let Some(i) = index {
@@ -164,6 +226,12 @@ impl<K: KeyProvider> Store<'_, K> {
             routes.codex_cards.remove(i);
             (None, shared)
         };
+        // Editing or removing a hint never transfers consent to its replacement.
+        if !sharing && (source.is_some() || !routes.codex_cards.iter().any(|c| c.memory_id == id)) {
+            routes
+                .profile_grants
+                .retain(|g| g.pin.memory_id != id || g.pin.project != project);
+        }
         // Include the entire normalized result, not just the memory ID. Both
         // policy edits and a same-version rebind invalidate a pending approval.
         routes.encoded()?;

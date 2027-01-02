@@ -1,17 +1,32 @@
 # 本地记忆适配器 · 规则 v1
 
-[M7 签名反馈验收](signed-hosts.md)补充了 Claude Code 的显式工具读取和 Codex 受限摘要的拒绝测试。各适配器读写权限不变。
+[M7 签名反馈验收](signed-hosts.md)补充了 Claude Code 的显式工具读取和 Codex 受限摘要的拒绝测试。Claude 原生读取须按目录单独启用。
 
 `--path` 直接指定表中的记忆目录，`--project` 是用户提供的项目 ID。可以先用 [`memory discover`](environment-discovery.md) 查找环境中的候选目录。正文采集只检查登记的根，不猜测仓库映射或加载优先级。下表为合成样本的验收范围。所有条目均以整个文件为单位，不拆段、不改换行。
 
 | 来源与版本依据 | 根和相对路径 | fixture 与能力 |
 | --- | --- | --- |
 | DSH · [NattoCB/dsh-plugin-memory 0.1.0-rc.1](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/README.md) · [枚举](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/store.js#L89-L119)和[写入规则](https://github.com/NattoCB/dsh-plugin-memory/blob/a83fccef21f74d5242df5df0ab5c0be7ae8ddf8b/src/index.js#L249-L295) | `<cwd>/.dsh/memory/` 第一层的 `<topic>.md`，索引指针可选 | `dsh/caching.md` 只读。保守排除隐藏文件、`MEMORY.md`、`profile.md`、`YYYY-MM-DD.md` 日志，仅列清单。上游用 writeFile，rename 是额外模拟。 |
-| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。仅显式声明独占的同项目绑定可在预览后执行整文件回写。不改索引。Windows 隔离会话中正文未自动加载。 |
+| Claude Code · [v2.1.220](https://github.com/anthropics/claude-code/releases/tag/v2.1.220) 为样本参照版本，[项目自动记忆文档](https://code.claude.com/docs/en/memory#storage-location) 为滚动文档 | 默认 `~/.claude/projects/<project>/memory/`。本项目为独立目标预留 `shared.md`，名称来自实施计划 | `claude/shared.md` 可读。添加 `--claude-native` 可额外读取索引和第一层主题文件。仅显式声明独占的同项目绑定可在预览后执行整文件回写。不改索引。Windows 隔离会话中正文未自动加载。 |
 | Codex · [rust-v0.153.4 根目录](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/read/src/lib.rs) · [生成格式](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/templates/memories/consolidation.md) | `$CODEX_HOME/memories/` 下的 `MEMORY.md` 与 `memory_summary.md` | `codex/MEMORY.md` 为生成的检索手册，`codex/memory_summary.md` 为 v1 导航摘要，均只读。 |
 | Codex · [同版本正文与单次摘要](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/memories/write/src/storage.rs) | 同根的 `raw_memories.md` 和 `rollout_summaries/*.md` | `codex/raw_memories.md` 为聚合正文，`codex/rollout_summaries/demo.md` 为单次摘要，均只读。项目标签不代表已按线程过滤。 |
 
 未知文件为 `inventory-only`，不导入正文。只遍历上表约定的层级，不递归进入 .git、skills 或私有存储。登记路径各层及扫描范围内均拒绝符号链接和 Windows 重解析点。遇到系统路径别名时，请直接登记真实目录。支持 UTF-8 路径及 Markdown。所有 fixture 位于 `tests/fixtures/`，均为匿名节选，不是用户记忆。
+
+## Claude 原生记忆
+
+同一项目、同一路径再次登记并加 `--claude-native` 即可扩展已有目录的读取范围。请先核对目标确实是该项目专用的 Claude 记忆目录。默认发现和自动登记仅清点原生文件，`shared.md` 保持原来的处理方式。
+
+```sh
+chm --state-dir STATE --json memory root add --harness claude --project demo --path CLAUDE_MEMORY_DIR --claude-native
+chm --state-dir STATE --json memory scan --project demo
+chm --state-dir STATE --json memory load-status --project demo --file-names
+```
+
+- 选项持久保存在根登记中，重复普通登记不会关闭。已登记根 ID 与 `shared.md` 来源 ID 保持不变。修改登记后请重启监听并重新扫描。普通正文会进入项目检索和已配置的自动召回，可能发送给已接入的模型服务。请使用私有状态目录。
+- 只读 `MEMORY.md` 和同级可见的 UTF-8 `.md` 主题文件。按文件逐个采集，索引中的链接不触发访问。点号开头的文件、嵌套目录、`shared.md` 的大小写变体不进入原生采集。敏感内容继续沿用密封策略。
+- 共享分类接口按根授权和相对路径区分 `claude-index`、`claude-topic` 和 `claude-shared`。主题开头的 `---` 元数据块可识别一个独立的顶层 `type` 字段，值限 `user`、`feedback`、`project` 或 `reference`。没有可识别类型时保留原文，不据此推断权限或指令。
+- 原生文件不允许绑定为发布目标。唯一可回写的文件仍为明确绑定并由 CHM 独占的 `shared.md`。
 
 ## 多个 agent 读取同一目录时
 

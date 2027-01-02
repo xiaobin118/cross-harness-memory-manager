@@ -8,6 +8,7 @@ use std::path::Path;
 #[derive(Clone, Copy)]
 pub enum RecallRequest<'a> {
     Full(&'a str),
+    Profile(&'a str),
     LayeredCodex(&'a str),
     ExpandCodex(&'a str),
 }
@@ -15,6 +16,13 @@ pub enum RecallRequest<'a> {
 pub(crate) fn plan(request: RecallRequest<'_>) -> Option<Plan<'_>> {
     Some(match request {
         RecallRequest::Full(query) => Plan::Full(query.trim()),
+        RecallRequest::Profile(query) => {
+            let (topic, explicit_style) = crate::domain::routing::profile_task(query)?;
+            Plan::Layered(Lookup::Profile {
+                topic,
+                explicit_style,
+            })
+        }
         RecallRequest::ExpandCodex(ticket) => Plan::Layered(Lookup::Expand(ticket)),
         RecallRequest::LayeredCodex(query) => {
             let (topic, explicit_style) = task(query)?;
@@ -44,9 +52,10 @@ pub fn recall_request(
     max_bytes: usize,
 ) -> Result<Vec<u8>> {
     let query = match request {
-        RecallRequest::Full(q) | RecallRequest::LayeredCodex(q) | RecallRequest::ExpandCodex(q) => {
-            q
-        }
+        RecallRequest::Profile(q)
+        | RecallRequest::Full(q)
+        | RecallRequest::LayeredCodex(q)
+        | RecallRequest::ExpandCodex(q) => q,
     };
     if query.len() > 16384
         || query.contains('\0')

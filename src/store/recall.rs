@@ -1,5 +1,6 @@
 //! A trusted per-state routing table. Neither a repository nor a model may
 //! supply a project or broaden an approved global revision at query time.
+mod catalog;
 mod layered;
 use super::{ContextItem, ContextPolicy, Store, load_status::Policy, query::SearchMode};
 use crate::domain::{
@@ -10,6 +11,7 @@ use crate::{
     Error, Result, keys::SystemKeys, model::check_components, registry::SCHEMA_VERSION,
     vault::Vault,
 };
+pub use catalog::CatalogEntry;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -29,6 +31,8 @@ pub(super) struct Routes {
     global: Vec<Grant>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     codex_cards: Vec<Card>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    profile_grants: Vec<ProfileGrant>,
     #[serde(default)]
     pub(super) curation: Vec<Policy>,
 }
@@ -48,6 +52,33 @@ struct Grant {
     version: u64,
 }
 
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct ProfileGrant {
+    pin: Grant,
+    target: String,
+    digest: String,
+}
+
+impl ProfileGrant {
+    fn matches(&self, card: &Card, target: &str) -> bool {
+        self.pin.project == card.project
+            && self.target == target
+            && self.pin.memory_id == card.memory_id
+            && self.pin.version == card.version
+    }
+
+    fn fingerprint(card: &Card, target: &str, item: &ContextItem) -> Result<String> {
+        crate::model::identity((
+            "profile-v1",
+            card,
+            target,
+            &item.source_id,
+            &item.binding_snapshot,
+        ))
+    }
+}
+
 impl Routes {
     pub(super) fn for_edit(state: &Path, project: &str) -> Result<(Self, String)> {
         let exists = check_components(&state.join("recall.json"))?;
@@ -59,6 +90,7 @@ impl Routes {
                 projects: vec![],
                 global: vec![],
                 codex_cards: vec![],
+                profile_grants: vec![],
                 curation: vec![],
             }
         };
@@ -110,7 +142,18 @@ impl Routes {
         let config: Self = serde_json::from_slice(&buf)?;
         let mut granted = HashSet::new();
         let mut owners = HashSet::new();
-        if !valid(&config.codex_cards)
+        let mut seen = HashSet::new();
+        if config.profile_grants.len() > 256
+            || config.profile_grants.iter().any(|g| {
+                g.target.trim().is_empty()
+                    || g.target == g.pin.project
+                    || g.pin.project.trim().is_empty()
+                    || g.pin.version == 0
+                    || g.pin.memory_id.is_empty()
+                    || g.digest.len() != 64
+                    || !seen.insert((&g.pin.memory_id, &g.target))
+            })
+            || !valid(&config.codex_cards)
             || config.schema_version != SCHEMA_VERSION
             || config
                 .curation
@@ -127,6 +170,18 @@ impl Routes {
             return Err(Error::InvalidInput);
         }
         Ok(config)
+    }
+
+    pub(super) fn profile_owner(&self, target: &str, id: &str, version: u64) -> Option<&str> {
+        self.profile_grants
+            .iter()
+            .find(|g| {
+                g.target == target
+                    && g.pin.memory_id == id
+                    && g.pin.version == version
+                    && self.codex_cards.iter().any(|c| g.matches(c, target))
+            })
+            .map(|g| g.pin.project.as_str())
     }
 
     pub(super) fn granted_owner(&self, id: &str, version: u64) -> Option<&str> {
@@ -294,7 +349,14 @@ pub(crate) fn collect<'a>(
     let mut head = store
         .db
         .prepare("SELECT MAX(version) FROM revisions WHERE memory_id=?1 AND scope=?2")?;
-    for grant in &config.global {
+    // Hint-only grants never enter full search or ticket expansion.
+    let profile = matches!(plan, Plan::Layered(Lookup::Profile { .. }));
+    let extra = config
+        .profile_grants
+        .iter()
+        .filter(|g| profile && g.target == project)
+        .map(|g| &g.pin);
+    for grant in config.global.iter().chain(extra) {
         if grant.project == project {
             continue;
         }
@@ -348,6 +410,7 @@ pub(crate) fn collect<'a>(
                 layered::route(
                     &store,
                     &mut report,
+                    &config,
                     layered::Route {
                         cards: &config.codex_cards,
                         project,

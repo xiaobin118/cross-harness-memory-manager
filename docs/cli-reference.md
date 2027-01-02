@@ -1,5 +1,7 @@
 # chm 命令参考
 
+[记忆互操作](interoperability.md)涵盖 `root add --claude-native`、`catalog`、`agent profile` 和 `recall --profile`。密封来源另见 [extract-codex](codex-extraction.md)。
+
 第一次使用请先运行 [README 的临时项目](../README.md#快速开始)。本页的命令使用占位符。把 `STATE` 换成同一个状态目录，把 `demo` 换成你的项目名。文件路径含空格时请加双引号。涉及写入的命令请逐条运行，检查完计划后再执行 `apply`。
 
 [扫描和检索](#本地扫描和检索) · [导出上下文](#项目诊断与上下文导出) · [监听与恢复](#监听与离线恢复) · [冲突与合并](#冲突裁决与中央合并) · [回写与撤销](#回写与撤销) · [审计](#审计与端到端验收) · [Agent 反馈](#agent-反馈)
@@ -82,7 +84,7 @@ chm --state-dir STATE --json memory context --project demo --ids MEM --expect-ve
 | `pending-input`、`prepared` | 有待投递观察或未完成的写入，检查 `recover` 结果 |
 | `restricted`、`unverified-source` | 来源受限、归属不明、同一目录重复登记，或缺少直接来源证据 |
 
-**只有显式选中的普通 DSH topic 和 Claude shared.md 可以输出正文。** `candidate` 表示通过初步检查，实际导出还会核验快照、来源、版本和绑定。Codex、密封数据和无法验证来源的派生内容只给警告。同批出现其他项目或未知 ID 会整体返回 `item-missing`。复核时输入改变则返回 `stale-version`，请重新查询和选择。
+**只有显式选中的普通 DSH topic、Claude shared.md 和已开启原生读取的普通 Claude 索引及主题 可以输出正文。** `candidate` 表示通过初步检查，实际导出还会核验快照、来源、版本和绑定。Codex、密封数据和无法验证来源的派生内容只给警告。同批出现其他项目或未知 ID 会整体返回 `item-missing`。复核时输入改变则返回 `stale-version`，请重新查询和选择。
 
 默认输出 Markdown，也可用 `--format json` 或全局 `--json`。按首次选择顺序去重，默认最多 5 项、16,384 个 UTF-8 字节。警告计入项数，元数据、转义和换行计入字节。第一项放不下时也会停止，检查 `truncated`。最小报告超出预算时命令失败。预算约束最终输出，快照复核仍会读取所选普通内容。
 

@@ -2,6 +2,7 @@ mod activity;
 mod agent;
 mod conflicts;
 mod evidence;
+mod extract;
 mod plans;
 mod recall;
 mod root;
@@ -67,6 +68,13 @@ enum Memory {
     InitSystemKey,
     /// Recall approved project memories for a task. Read-only, always JSON.
     Recall(Recall),
+    /// Inspect normalized cross-harness revision metadata without exporting content.
+    Catalog {
+        #[arg(long, conflicts_with = "key_stdin")]
+        project: String,
+    },
+    /// Review a safe derivative of a sealed Codex revision before sharing.
+    ExtractCodex(extract::ExtractCodex),
     /// Manage opt-in task observations independently of verified usage.
     #[command(subcommand)]
     Activity(activity::Activity),
@@ -268,6 +276,17 @@ impl Cli {
         if let Memory::Root(root) = command {
             return self.root(root);
         }
+        if let Memory::Catalog { project } = command {
+            let vault = chm::vault::Vault::unconfigured(
+                self.state_dir.join("vault"),
+                chm::keys::SystemKeys,
+            );
+            let store = Store::open_for_cards(&self.state_dir.join("memory.sqlite3"), &vault)?;
+            return self.print_result("items", store.catalog(project)?);
+        }
+        if let Memory::ExtractCodex(args) = command {
+            return self.extract_codex(args);
+        }
         if let Memory::Recall(args) = command {
             return self.recall(args);
         }
@@ -431,6 +450,8 @@ impl Cli {
                 unreachable!("handled before opening the store")
             }
             Memory::Recall(_)
+            | Memory::Catalog { .. }
+            | Memory::ExtractCodex(_)
             | Memory::Activity(_)
             | Memory::Discover { .. }
             | Memory::Root(_)

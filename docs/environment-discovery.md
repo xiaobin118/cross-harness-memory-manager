@@ -35,7 +35,7 @@ chm --json memory discover --workspace . --depth 2 --files
 | --- | --- | --- |
 | [DSH 项目](https://github.com/NattoCB/dsh-plugin-memory) | 当前目录下的 `.dsh/memory`，或显式工作区内的同名目录 | 第一层 topic Markdown |
 | DSH 用户目录 | `$DSH_HOME/memory`，未设置时检查 `~/.dsh/memory` | 全局个人资料和日志只列清单 |
-| [Claude Code](https://code.claude.com/docs/en/memory#storage-location) | [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars) 或 `~/.claude` 下的 `projects/*/memory` | 目前只采集 `shared.md`。原生 `MEMORY.md` 和其他 topic 只列清单 |
+| [Claude Code](https://code.claude.com/docs/en/memory#storage-location) | [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars) 或 `~/.claude` 下的 `projects/*/memory` | 默认只采集 `shared.md`。使用 [`--claude-native`](adapter-support.md#claude-原生记忆) 逐目录授权采集 `MEMORY.md` 和同级主题文件 |
 | [Codex](https://developers.openai.com/codex/config-advanced/) | `$CODEX_HOME/memories`，未设置时检查 `~/.codex/memories` | 认可的手册、聚合正文和摘要只读且密封。项目名不会过滤原始线程 |
 
 - 环境变量应使用绝对路径。显式覆盖项替代对应默认路径，指向无效位置时不会退回个人默认目录。Claude 自定义 `autoMemoryDirectory` 可以用 `--claude-memory DIR` 补充。

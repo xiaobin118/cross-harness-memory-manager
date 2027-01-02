@@ -1,7 +1,16 @@
 //! Pure turn routing and reviewed-card eligibility.
 mod intent;
 
-pub(crate) use intent::task;
+pub(crate) use intent::{profile_task, task};
+
+fn topic_valid(topic: &str) -> bool {
+    matches!(topic, "attention" | "react" | "events")
+        || (topic.starts_with('#')
+            && (2..=49).contains(&topic.len())
+            && topic[1..]
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')))
+}
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -32,9 +41,7 @@ pub(crate) fn valid(cards: &[Card]) -> bool {
                 && matches!(c.evidence.as_str(), "user" | "practice" | "inferred")
                 && (c.kind != "preference" || c.evidence == "user")
                 && !c.topics.is_empty()
-                && c.topics
-                    .iter()
-                    .all(|t| matches!(t.as_str(), "attention" | "react" | "events"))
+                && c.topics.iter().all(|t| topic_valid(t))
                 && !c.hint.trim().is_empty()
                 && c.hint.len() <= 384
                 && !c.hint.contains(char::is_control)
@@ -45,6 +52,10 @@ pub(crate) fn valid(cards: &[Card]) -> bool {
 pub(crate) enum Lookup<'a> {
     Suggest {
         topic: &'static str,
+        explicit_style: bool,
+    },
+    Profile {
+        topic: &'a str,
         explicit_style: bool,
     },
     Expand(&'a str),
@@ -70,7 +81,11 @@ pub(crate) fn matches_card(
     }
     match lookup {
         Lookup::Expand(_) => true,
-        Lookup::Suggest {
+        Lookup::Profile {
+            topic,
+            explicit_style,
+        }
+        | Lookup::Suggest {
             topic,
             explicit_style,
         } => {

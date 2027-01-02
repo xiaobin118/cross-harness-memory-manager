@@ -91,6 +91,13 @@ fn verify(
             Scope::Project => project,
             Scope::Global => routes
                 .granted_owner(&item.memory_id, item.version)
+                .or_else(|| {
+                    if item.level == crate::domain::activity::Level::Hint {
+                        routes.profile_owner(project, &item.memory_id, item.version)
+                    } else {
+                        None
+                    }
+                })
                 .filter(|p| *p != project)
                 .ok_or(Error::ScopeMismatch)?,
         };

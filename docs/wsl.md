@@ -12,7 +12,7 @@ Windows CHM 可以只读采集 WSL 文件。目录登记、历史、索引、密
 | 来源 | 默认查找位置 | 采集边界 |
 | --- | --- | --- |
 | DSH | 工作区内的 `.dsh/memory` | 读取项目 topic Markdown，用户级 `~/.dsh/memory` 仅清点 |
-| Claude Code | `~/.claude/projects/*/memory` 和显式指定的额外目录 | 读取已支持的独立 `shared.md`，其他文件仅清点 |
+| Claude Code | `~/.claude/projects/*/memory` 和显式指定的额外目录 | 桌面登记默认读取 `shared.md`。可用 CLI [按目录开启原生读取](adapter-support.md#claude-原生记忆) |
 | Codex | `~/.codex/memories` | 受支持文件密封保存，界面仅提供元数据。确认目录是否跨越多个项目 |
 
 新库首次选择 Codex 时需要另行勾选同意在 Windows 凭据管理器创建密钥。已配置的库沿用原有密钥。管道密钥库请用 CLI。切勿为已有密封数据重新生成密钥。创建密钥与登记分开执行，若随后采集失败，已创建的密钥会保留。

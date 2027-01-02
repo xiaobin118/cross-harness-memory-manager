@@ -1,4 +1,4 @@
-//! Publication for the single manager-owned Claude target. The caller holds
+//! Reviewed topic creation and manager-owned Claude publication. For Claude the caller holds
 //! the writer lock and has already committed a durable backup. Rechecking the
 //! baseline catches drift but cannot arbitrate an uncooperative external writer.
 use crate::{
@@ -23,6 +23,56 @@ pub(crate) fn identity(dir: &Dir) -> Result<String> {
 pub(crate) fn parent_id(root: &RegisteredRoot) -> Result<String> {
     Binding::manager_owned(root, TARGET)?;
     identity(&adapter::open_root(root)?)
+}
+
+/// Create one approved DSH summary. Never replace a pre-existing topic.
+pub(crate) fn create_topic(
+    root: &RegisteredRoot,
+    parent: &str,
+    topic: &str,
+    output: &[u8],
+) -> Result<()> {
+    if root.harness() != crate::model::Harness::Dsh
+        || !topic.starts_with("chm-codex-")
+        || !topic.ends_with(".md")
+        || !topic
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+    {
+        return Err(Error::ProjectionDenied);
+    }
+    let dir = adapter::open_root(root)?;
+    if identity(&dir)? != parent {
+        return Err(Error::StaleBinding);
+    }
+    let name = format!(".chm-{}.tmp", new_id()?);
+    let mut file = platform::create(&dir, &name)?;
+    let key = adapter::file_key(&file)?;
+    let result = (|| -> Result<()> {
+        file.write_all(output)?;
+        file.sync_all()?;
+        drop(file);
+        let actual = adapter::open_item(&dir, Path::new(&name))?;
+        if adapter::multiple_links(&actual)?
+            || adapter::file_key(&actual)? != key
+            || identity(&adapter::open_root(root)?)? != parent
+        {
+            return Err(Error::UnsafePath);
+        }
+        drop(actual);
+        platform::install(&dir, &name, topic, false).map_err(|err| match err.kind() {
+            io::ErrorKind::AlreadyExists => Error::StaleVersion,
+            _ => err.into(),
+        })
+    })();
+    if result.is_err()
+        && let Ok(file) = adapter::open_item(&dir, Path::new(&name))
+        && adapter::file_key(&file).ok() == Some(key)
+    {
+        drop(file);
+        let _ = dir.remove_file(&name);
+    }
+    result
 }
 
 fn checked_target(dir: &Dir, baseline: Option<&[u8]>) -> Result<Option<File>> {
@@ -113,7 +163,7 @@ fn publish_with(
         drop(temp);
         drop(current);
         let published = staged.and_then(|_| {
-            platform::install(&dir, &name, baseline.is_some()).map_err(|e| {
+            platform::install(&dir, &name, TARGET, baseline.is_some()).map_err(|e| {
                 if e.kind() == io::ErrorKind::AlreadyExists {
                     Error::StaleVersion
                 } else {
@@ -176,14 +226,14 @@ mod platform {
             )?
             .into_std())
     }
-    pub(super) fn install(dir: &Dir, name: &str, replace: bool) -> io::Result<()> {
+    pub(super) fn install(dir: &Dir, name: &str, target: &str, replace: bool) -> io::Result<()> {
         if replace {
-            return dir.rename(name, dir, TARGET);
+            return dir.rename(name, dir, target);
         }
         #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
         {
             use rustix::fs::{RenameFlags, renameat_with};
-            renameat_with(dir, name, dir, TARGET, RenameFlags::NOREPLACE)?;
+            renameat_with(dir, name, dir, target, RenameFlags::NOREPLACE)?;
             Ok(())
         }
         #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
@@ -339,8 +389,8 @@ mod platform {
         Ok(())
     }
 
-    pub(super) fn install(dir: &Dir, name: &str, replace: bool) -> io::Result<()> {
-        let target = wide(dir, TARGET)?;
+    pub(super) fn install(dir: &Dir, name: &str, target: &str, replace: bool) -> io::Result<()> {
+        let target = wide(dir, target)?;
         let temp = wide(dir, name)?;
         // SAFETY: both full names refer to direct children of the pinned
         // directory and remain NUL-terminated and live for the call.

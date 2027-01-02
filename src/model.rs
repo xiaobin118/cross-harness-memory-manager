@@ -18,6 +18,9 @@ pub struct RegisteredRoot {
     pub(crate) harness: Harness,
     project: String,
     pub(crate) path: PathBuf,
+    // Existing roots retain the original shared.md-only policy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    claude_native: bool,
 }
 
 impl fmt::Debug for RegisteredRoot {
@@ -78,9 +81,24 @@ impl RegisteredRoot {
             harness,
             project: project.into(),
             path,
+            claude_native: false,
         };
         crate::adapter::open_root(&root)?;
         Ok(root)
+    }
+
+    /// Explicit per-directory opt-in. The source identities and publication
+    /// permissions of existing bindings are independent of the read policy.
+    pub fn with_claude_native(mut self) -> Result<Self> {
+        if self.harness != Harness::Claude {
+            return Err(Error::InvalidInput);
+        }
+        self.claude_native = true;
+        Ok(self)
+    }
+
+    pub fn claude_native(&self) -> bool {
+        self.claude_native
     }
 
     pub fn id(&self) -> &str {
@@ -88,7 +106,8 @@ impl RegisteredRoot {
     }
 
     pub(crate) fn validate_identity(&self) -> Result<()> {
-        if !self.path.is_absolute()
+        if (self.claude_native && self.harness != Harness::Claude)
+            || !self.path.is_absolute()
             || self.project.trim().is_empty()
             || self.id != identity(("root-v1", self.harness, &self.project, &self.path))?
         {
@@ -146,6 +165,8 @@ pub enum ResourceRole {
     ManagerRevision,
     DshTopic,
     ClaudeShared,
+    ClaudeIndex,
+    ClaudeTopic,
     CodexHandbook,
     CodexAggregate,
     CodexSummary,

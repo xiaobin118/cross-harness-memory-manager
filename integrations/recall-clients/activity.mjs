@@ -17,7 +17,7 @@ export function recordActivity(chm,state,cwd,record,exec) {
     if (!id(memory_id) || seen.has(memory_id) || typeof source_id !== 'string' || !/^[0-9a-f]{64}$/.test(source_id)
         || !Number.isSafeInteger(version) || version < 1 || !hosts.has(harness)
         || !['project','global'].includes(scope)
-        || !(level === 'body' || (consumer === 'codex' && ['hint','checklist'].includes(level)))) return;
+        || !(level === 'body' || level === 'hint' || (consumer === 'codex' && level === 'checklist'))) return;
     seen.add(memory_id);
     checked.push({memory_id,source_id,version,harness,scope,level});
   }

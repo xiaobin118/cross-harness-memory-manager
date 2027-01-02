@@ -59,7 +59,7 @@ fn relevant(root: &RegisteredRoot, path: &Path) -> bool {
     if root.harness() != Harness::Codex && relative.components().count() != 1 {
         return false;
     }
-    adapter::resource_role(root.harness(), relative).is_some()
+    adapter::classify(root, relative).is_some()
 }
 
 fn receive(signals: &Signals, index: usize, root: &RegisteredRoot, event: notify::Result<Event>) {

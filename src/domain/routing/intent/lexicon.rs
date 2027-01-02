@@ -106,7 +106,7 @@ fn opted_out(t: &str) -> bool {
         || has(t, &["from scratch", "without context", "no recall"])
 }
 
-fn style(t: &str) -> bool {
+pub(super) fn style(t: &str) -> bool {
     has(
         t,
         &[

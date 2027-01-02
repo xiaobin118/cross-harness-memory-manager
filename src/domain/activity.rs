@@ -99,7 +99,7 @@ impl Capture {
                     || !hex(&i.source_id, 64)
                     || !(1..=9_007_199_254_740_991).contains(&i.version)
                     || !seen.insert(&i.memory_id)
-                    || (self.consumer != Harness::Codex && i.level != Level::Body)
+                    || (self.consumer != Harness::Codex && i.level == Level::Checklist)
             })
         {
             return Err(Error::InvalidInput);
