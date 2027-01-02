@@ -2,6 +2,14 @@
 
 `chm` 把 DeepSeek Harness（DSH）、Claude Code 和 Codex 的记忆汇集到本机。比如你在 DSH 中记下发布步骤，扫描后，Claude Code 和 Codex 就能在同一项目的新任务中自动读到对应版本。你也可以在桌面窗口中按项目检索、核对来源、预览回写和撤销。
 
+## 产品演示视频 · Product demo video
+
+[![CHM 产品演示视频 · CHM product demo video](demo/chm-product-demo.gif)](demo/chm-product-demo.mp4)
+
+▶ [观看 51 秒产品演示视频（MP4）](demo/chm-product-demo.mp4) · [交互式演示页面](demo/index.html)
+
+视频依次介绍 CHM 是什么、终端快速上手（登记 → 扫描 v1 → 修改后成为 v2 → 导出与自动召回 → 预览回写）、桌面端实景、三种用法、优点，以及仍在开发中的限制。视频由 [`demo/make-video.py`](demo/make-video.py) 生成。
+
 **选一个入口**　[桌面应用与截图](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
 
 [快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
