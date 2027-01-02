@@ -1,6 +1,12 @@
 # Cross-Harness Memory Manager
 
-`chm` 把 DeepSeek Harness（DSH）、Claude Code 和 Codex 的记忆汇集到本机。比如你在 DSH 中记下发布步骤，扫描后，Claude Code 和 Codex 就能在同一项目的新任务中自动读到对应版本。你也可以在桌面窗口中按项目检索、核对来源、预览回写和撤销。
+**CHM 的目标是让已有记忆能力的 AI Harness 协同工作，实现记忆互操作性。**
+
+DeepSeek Harness（DSH）、Claude Code 和 Codex 各自保留原生记忆机制。CHM 在本机连接这些工具，让它们按任务复用你允许共享的知识、偏好和经验。这样，换模型、Agent 或开发工具时，你就不用从头解释自己的习惯、项目约定和学习进度。
+
+*CHM makes the built-in memory systems of different AI harnesses interoperable, so you can switch tools without explaining your work and preferences all over again.*
+
+[快速开始](#快速开始) · [桌面应用](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [接入自己的项目](#接入自己的项目) · [命令参考](docs/cli-reference.md)
 
 ## 产品演示视频 · Product demo video
 
@@ -10,11 +16,23 @@
 
 视频依次介绍 CHM 是什么、终端快速上手（登记 → 扫描 v1 → 修改后成为 v2 → 导出与自动召回 → 预览回写）、桌面端实景、三种用法、优点，以及仍在开发中的限制。视频由 [`demo/make-video.py`](demo/make-video.py) 生成。
 
-**选一个入口**　[桌面应用与截图](desktop/README.md) · [Windows 安装与便携版](desktop/README.md#windows-安装与便携版) · [管理 WSL 里的记忆](docs/wsl.md) · [三宿主自动召回](docs/shared-recall.md) · [CLI 临时项目](#快速开始)
+## 记忆如何跨工具复用
 
-[快速开始](#快速开始) · [让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [接入自己的项目](#接入自己的项目) · [常见问题](#常见问题) · [命令参考](docs/cli-reference.md)
+以同一个 `orchard` 项目为例。完成[项目映射和自动召回配置](docs/shared-recall.md)后，你可以在三个工具之间接着工作。
+
+1. **在 DSH 里记下发布流程。** 你写下“orchard 发布前先运行测试”。CHM 扫描已登记的记忆目录，记录来源和版本。
+2. **切到 Claude Code 做发布检查。** 你只需说“帮我检查 orchard 的发布准备”。命中这条记忆时，钩子会把发布流程交给 Claude Code，你不用再复述一遍。
+3. **在 Codex 里沿用新约定。** 你在 DSH 的原笔记里补上“再检查构建缓存”，重新扫描。下次在 Codex 里询问 `orchard` 的发布流程时，就能召回更新后的版本。
+
+你还可以控制每次带入多少背景。例如，在 Codex 的[分层召回实验](docs/layered-recall.md)中，学习 Self-Attention 时可以带入你在 DSH 里记录的矩阵乘法学习进度。切换到修复 React 问题时，这段学习背景就不再追加。
+
+启用[任务记录](docs/task-feedback.md)后，桌面端的[使用反馈](desktop/README.md#使用反馈)会分别显示记忆来源和发起召回的工具。接入请求观察器和任务验收器后，还能核对模型收到了什么、输出与记忆是否吻合，以及结果是否满足你这一次的要求。
+
+**共享范围由你决定。** 自动召回默认限于当前项目，跨项目共享需批准到具体记忆和版本。各工具支持的[读取与回写范围](#接入自己的项目)不同。扫描不会改动原文件，向 Claude Code 的 `shared.md` [回写](#回写与撤销)需要单独绑定和确认。
 
 > **已有旧库？** 首次正常打开中央库会自动升级到 schema v7，旧版 CLI 无法读取升级后的库。请先停止旧进程，备份整个状态目录和独立发送端，确认密钥可恢复。先升级接收端，再升级发送模块。以下练习使用全新的临时目录。
+
+[让 Agent 发现和管理记忆](#让-agent-发现和管理记忆) · [导出上下文](#项目诊断与上下文导出) · [回写与撤销](#回写与撤销) · [常见问题](#常见问题)
 
 ## 从 Windows 连接 WSL
 
@@ -262,6 +280,9 @@ test ! -e "$lab/claude/shared.md" && printf '%s\n' removed
 1. 选一个**持久、私有、位于所有记忆目录之外**的状态目录，以后每次都传同一个 `--state-dir`。省略时默认使用当前目录下的 `.chm`，切换目录会看到另一套数据。普通历史正文、登记路径和项目名可能以明文保存，请勿提交到 Git。
 2. 把快速开始中的 `demo` 换成稳定的项目名，`--path` 指向下表中的目录。每个根登记一次。项目名决定查询范围，不能替代文件权限。先用 `root list` 核对登记，再扫描。
 3. 日常按 `scan → search → context` 操作。需要持续采集时，在另一个终端运行 `chm --state-dir "实际状态目录" --json memory watch`。它会扫描该状态目录的所有登记根，默认每 30 秒全扫一次。按 Ctrl+C 停止，添加新根后重启监听。
+4. 要让其他工具在新任务中自动复用这些记忆，按[三宿主接入指南](docs/shared-recall.md)把工作目录映射到项目，再为需要召回记忆的工具启用插件或钩子。
+
+下表列出 CHM 能从各工具读取或写回的文件。作为接收方，三个工具都可以通过插件或钩子使用获准共享的记忆。例如，Codex 可以召回 DSH 的项目笔记，同时保持自己的原生记忆正文密封。
 
 | `--harness` | `--path` 指向哪里 | 能做什么 |
 | --- | --- | --- |
